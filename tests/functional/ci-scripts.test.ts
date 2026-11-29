@@ -239,7 +239,9 @@ beforeEach(() => {
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 
 describe("the checks a change needs", () => {
-  const ALL = { any: "true", code: "true", app: "true" };
+  const PIPELINE =
+    "tests/unit/deploy-config.test.ts tests/functional/ci-scripts.test.ts";
+  const ALL = { any: "true", code: "true", app: "true", suite: "all" };
   const since = (repo: string, base: string, env: Env = {}) =>
     run(
       "changed-since-green",
@@ -257,28 +259,65 @@ describe("the checks a change needs", () => {
       any: "false",
       code: "false",
       app: "false",
+      suite: "all",
     });
   });
 
-  it("are the formatter, knip and the tests for a workflow or one of its scripts", () => {
+  it("are the formatter, knip and the pipeline's own tests for a workflow or one of its scripts", () => {
     const { repo, base } = repoWith({
       ".github/workflows/fly-deploy.yml": "another workflow",
       ".github/scripts/new.sh": "a script",
+      "README.md": "and notes",
     });
     expect(since(repo, base).outputs).toEqual({
       any: "true",
       code: "false",
       app: "false",
+      suite: PIPELINE,
     });
   });
 
-  it("leave out the app's typecheck alone for a test or the tests' config", () => {
-    for (const file of ["tests/unit/guest.test.ts", "vitest.config.mts"]) {
-      const { repo, base } = repoWith({ [file]: "changed" });
+  it("leave out the app's typecheck for a test file, and run that file with the pipeline's two", () => {
+    const { repo, base } = repoWith({
+      "tests/unit/guest.test.ts": "changed",
+      "tests/component/Board.test.tsx": "new",
+      ".github/workflows/fly-deploy.yml": "another workflow",
+    });
+    expect(since(repo, base).outputs).toEqual({
+      any: "true",
+      code: "true",
+      app: "false",
+      suite: `${PIPELINE} tests/component/Board.test.tsx tests/unit/guest.test.ts`,
+    });
+  });
+
+  it("hand on no test file that is gone", () => {
+    const { repo, base } = repoWith({ "tests/unit/dates.test.ts": "new" });
+    git(repo, "rm", "-q", "tests/unit/guest.test.ts");
+    git(repo, "commit", "-q", "-m", "a test file removed");
+    expect(since(repo, base).outputs.suite).toBe(
+      `${PIPELINE} tests/unit/dates.test.ts`,
+    );
+  });
+
+  // What every test shares, or what only looks like a test file, can change any of them.
+  it("run the whole suite for what the tests share: a helper, the setup, their config, a snapshot", () => {
+    for (const file of [
+      "tests/helpers/app.ts",
+      "tests/setup.ts",
+      "tests/tsconfig.json",
+      "tests/unit/guest.test.ts.snap",
+      "vitest.config.mts",
+    ]) {
+      const { repo, base } = repoWith({
+        [file]: "changed",
+        "tests/unit/guest.test.ts": "changed too",
+      });
       expect(since(repo, base).outputs, file).toEqual({
         any: "true",
         code: "true",
         app: "false",
+        suite: "all",
       });
     }
   });
@@ -286,14 +325,28 @@ describe("the checks a change needs", () => {
   it("are all of them for the app, a dependency, a config or a kind of file nobody listed", () => {
     for (const file of [
       "src/app/page.tsx",
+      "src/lib/guest.test.ts",
+      "public/logo-mark.svg",
       "package.json",
       "eslint.config.mjs",
       "Makefile",
       "notes.mdx",
     ]) {
-      const { repo, base } = repoWith({ [file]: "changed" });
+      const { repo, base } = repoWith({
+        [file]: "changed",
+        "tests/unit/guest.test.ts": "changed too",
+        ".github/workflows/fly-deploy.yml": "changed too",
+      });
       expect(since(repo, base).outputs, file).toEqual(ALL);
     }
+  });
+
+  // Git would show a moved file under its new name alone, and the old name is a change to the app.
+  it("are all of them for a source file moved in among the tests", () => {
+    const { repo, base } = repoWith();
+    git(repo, "mv", "src/app/page.tsx", "tests/unit/moved.test.tsx");
+    git(repo, "commit", "-q", "-m", "moved");
+    expect(since(repo, base).outputs).toEqual(ALL);
   });
 
   it("measure a pull request from its base, asking GitHub nothing", () => {
@@ -528,6 +581,39 @@ describe("the checks of a change", () => {
       if (name === "test") continue;
       expect(done.out).toContain(`::group::npm run ${name}: failed\n`);
       expect(done.out).toContain(`::error::npm run ${name} failed.\n`);
+    }
+  });
+
+  it("run only the test files they are handed, and nothing else of the suite", () => {
+    const SUITE = "tests/unit/deploy-config.test.ts tests/component/A.test.tsx";
+    const done = run("checks", { SUITE });
+    expect(done.status).toBe(0);
+    expect(ran(done)).toEqual(ALL);
+    expect(
+      called(done, "npm")
+        .find(([, name]) => name === "test")
+        ?.slice(4),
+    ).toEqual(SUITE.split(" "));
+  });
+
+  // The answer may be missing or mistaken: only a list of test files, whole, narrows the suite.
+  it("run the whole suite on any answer that is not a list of test files", () => {
+    for (const SUITE of [
+      "",
+      "all",
+      "tests/helpers/app.ts",
+      "src/lib/guest.ts",
+      "tests/unit/a.test.ts src/lib/guest.ts",
+      "tests/unit/a.test.ts; rm -rf /",
+      "tests/*",
+      "--shard=1/2",
+    ]) {
+      const done = run("checks", { SUITE });
+      expect(done.status, SUITE).toBe(0);
+      expect(
+        called(done, "npm").find(([, name]) => name === "test"),
+        SUITE,
+      ).toHaveLength(4);
     }
   });
 

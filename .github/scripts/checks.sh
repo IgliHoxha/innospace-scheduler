@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Runs the checks this change needs: the static ones on one core, the suite on the others.
+# Runs the checks and the tests this change needs: the static ones on one core, the suite on the others.
 set -euo pipefail
 : "${RUNNER_TEMP:?}"
 
@@ -20,10 +20,17 @@ if needed "${APP:-}"; then static="$static typecheck"; fi
 ) &
 chain=$!
 
+# Only a list of test files narrows the suite: any other answer, or none, runs all of it.
+only=()
+read -r -a asked <<< "${SUITE:-}"
+for file in ${asked[@]+"${asked[@]}"}; do
+  if [[ "$file" =~ ^tests/[A-Za-z0-9_./-]+\.test\.tsx?$ ]]; then only+=("$file"); else only=(); break; fi
+done
+
 cores=$(nproc 2> /dev/null || getconf _NPROCESSORS_ONLN)
 failed=0
 # The suite leaves that one core alone where there are cores to spare.
-npm run test -- --maxWorkers="$((cores > 2 ? cores - 1 : cores))" || failed=1
+npm run test -- --maxWorkers="$((cores > 2 ? cores - 1 : cores))" ${only[@]+"${only[@]}"} || failed=1
 wait "$chain" || true
 for name in $static; do
   outcome=$(cat "$logs/${name/:/-}.result" 2> /dev/null || echo failed)

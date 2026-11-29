@@ -79,7 +79,7 @@ describe("deciding which checks a change needs", () => {
   it("runs each check on the answer for the files it reads", () => {
     const checks = script("checks");
     expect(job).toMatch(
-      /if: steps\.changed\.outputs\.any != 'false'\n\s+env:\n\s+CODE: \$\{\{ steps\.changed\.outputs\.code \}\}\n\s+APP: \$\{\{ steps\.changed\.outputs\.app \}\}\n\s+SANDBOX_ENV: CODE APP\n\s+run: bash \.github\/scripts\/sandbox\.sh checks\.sh\n/,
+      /if: steps\.changed\.outputs\.any != 'false'\n\s+env:\n\s+CODE: \$\{\{ steps\.changed\.outputs\.code \}\}\n\s+APP: \$\{\{ steps\.changed\.outputs\.app \}\}\n\s+SUITE: \$\{\{ steps\.changed\.outputs\.suite \}\}\n\s+SANDBOX_ENV: CODE APP SUITE\n\s+run: bash \.github\/scripts\/sandbox\.sh checks\.sh\n/,
     );
     expect(checks).toMatch(/^static="format:check knip"$/m);
     expect(checks).toContain(
@@ -93,6 +93,64 @@ describe("deciding which checks a change needs", () => {
     );
     // Only a plain "false" skips one, so an answer that went missing still runs it.
     expect(checks).toContain('needed() { [ "${1:-}" != false ]; }');
+  });
+
+  // Several tests read files off the disk that no import shows, so nothing here follows imports.
+  it("narrows the suite only where nothing but the pipeline or test files changed", () => {
+    expect(decide).toMatch(/^suite=all$/m);
+    expect(decide.match(/suite=/g)).toHaveLength(4);
+    const allowed =
+      /grep -qvE '\^\((.+)\)' <<< "\$names"; then/.exec(decide)?.[1] ?? "";
+    expect(allowed).toBe("\\.github/|tests/[A-Za-z0-9_./-]+\\.test\\.tsx?$");
+    const narrow = new RegExp(`^(${allowed})`);
+    const tests = sources("tests").filter((file) => /\.test\.tsx?$/.test(file));
+    for (const file of tests) expect(narrow.test(file), file).toBe(true);
+    for (const file of [
+      "tests/setup.ts",
+      "tests/helpers/app.ts",
+      "tests/tsconfig.json",
+      "tests/unit/guest.test.ts.snap",
+      "vitest.config.mts",
+      "src/lib/guest.ts",
+      "src/lib/guest.test.ts",
+      "src/app/globals.css",
+      "public/logo-mark.svg",
+      "package.json",
+    ])
+      expect(narrow.test(file), file).toBe(false);
+    // Measured as the checks are: the notes and the docs are in neither diff.
+    expect(decide).toContain(
+      "git diff --no-renames --name-only \"$BASE\" HEAD -- . ':!*.md' ':!docs'",
+    );
+    expect(decide).toContain("--diff-filter=d");
+    // Without a commit to measure from there is nothing to narrow by, whatever git makes of an empty name.
+    expect(decide).toContain('if [ -n "$BASE" ] && names=$(git diff ');
+  });
+
+  // A change under .github can break only a test that reads it, and a test file only itself.
+  it("runs the pipeline's own tests with every narrowed suite, and they are every test that reads it", () => {
+    const pipeline =
+      /^PIPELINE="(.+)"$/m.exec(decide)?.[1].split(" ").sort() ?? [];
+    const tests = sources("tests").filter((file) => /\.test\.tsx?$/.test(file));
+    const reads = tests.filter((file) =>
+      /\.github|readdirSync|ls-files/.test(readFileSync(file, "utf8")),
+    );
+    expect(pipeline).toEqual(reads.sort());
+    expect(pipeline).toHaveLength(2);
+    expect(decide).toContain('suite="$PIPELINE $(');
+    const imports = tests.filter((file) =>
+      /(from|import\()\s*["'][^"']*\.test["']/.test(readFileSync(file, "utf8")),
+    );
+    expect(imports).toEqual([]);
+  });
+
+  it("runs the whole suite on any answer that is not a list of test files", () => {
+    const checks = script("checks");
+    expect(checks).toContain('read -r -a asked <<< "${SUITE:-}"');
+    expect(checks).toContain(
+      'if [[ "$file" =~ ^tests/[A-Za-z0-9_./-]+\\.test\\.tsx?$ ]]; then only+=("$file"); else only=(); break; fi',
+    );
+    expect(checks).toContain('${only[@]+"${only[@]}"} || failed=1');
   });
 
   // Fly's token reaches the database, and this job's packages are hundreds nobody here wrote.
