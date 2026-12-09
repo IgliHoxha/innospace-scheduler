@@ -52,7 +52,11 @@ function creditMarkUrl(): string {
   return `${baseUrl()}/stackrover-mark.png?v=${CREDIT_MARK_VERSION}`;
 }
 
-// The website footer's "Created by" pill, floated right since the email holds no table.
+// Name left and credit right, or one under the other on a phone; the floats serve apps without flex.
+const FOOTER_ROW =
+  "display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center";
+
+// The website footer's "Created by" pill.
 function creditPill(): string {
   return `<a href="${CREDIT_URL}" style="display:inline-block;padding:4px 12px 4px 4px;border-radius:9999px;background:#f6f5f6;border:1px solid #e2dfe2;color:${INK};text-decoration:none;font-size:12px;line-height:22px;white-space:nowrap"><img src="${escapeHtml(creditMarkUrl())}" alt="" width="22" height="22" style="width:22px;height:22px;vertical-align:middle;border:0;margin-right:8px" /><span style="vertical-align:middle">Created by <span style="font-size:13px;font-weight:700;color:${INK}">stackrover.tech</span></span></a>`;
 }
@@ -156,13 +160,9 @@ function shell(opts: {
   heading: string;
   bodyHtml: string;
   org: string;
-  url: string;
   preheader: string;
 }): string {
-  const { accent, heading, bodyHtml, org, url, preheader } = opts;
-  const footerLink = ` · <a href="${escapeHtml(url)}" style="color:${BRAND};text-decoration:none">${escapeHtml(
-    url.replace(/^https?:\/\//, "").replace(/\/$/, ""),
-  )}</a>`;
+  const { accent, heading, bodyHtml, org, preheader } = opts;
   // No border: the accent rule below already closes the header.
   const header = `<div style="padding:22px 28px">
         ${logoLockup(org)}
@@ -179,9 +179,9 @@ function shell(opts: {
         <h1 style="margin:0 0 16px;color:${accent};font-size:22px">${heading}</h1>
         ${bodyHtml}
       </div>
-      <div style="padding:14px 28px;background:${COLORS.footerBg};border-top:1px solid ${COLORS.divider};color:${COLORS.footerText};font-size:12px;line-height:32px;overflow:hidden">
+      <div style="padding:14px 28px;background:${COLORS.footerBg};border-top:1px solid ${COLORS.divider};color:${COLORS.footerText};font-size:12px;line-height:32px;overflow:hidden;${FOOTER_ROW}">
+        <span style="float:left;color:${INK}">${escapeHtml(org)}</span>
         <span style="float:right">${creditPill()}</span>
-        <span style="color:${INK}">${escapeHtml(org)}</span>${footerLink}
       </div>
     </div>
   </div>`;
@@ -382,7 +382,6 @@ async function deliver(
         heading: emailHeading(status),
         bodyHtml: textToHtml(body) + (calendar?.html ?? "") + cancel,
         org: contact.org,
-        url: contact.url,
         // Not the edited body: a custom one could open with anything.
         preheader: emailPreheader(
           reservation,

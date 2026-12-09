@@ -83,11 +83,30 @@ describe("email logo", () => {
     expect(svg).not.toContain("prefers-color-scheme");
   });
 
-  it("writes the business name in black in the footer, before its website link", async () => {
+  it("writes the business name in black on the footer's left, ahead of the credit", async () => {
     vi.stubEnv("BUSINESS_NAME", "Innospace Tirana");
-    expect(await reservationHtml()).toContain(
-      '<span style="color:#000000">Innospace Tirana</span> · <a href="https://test.test"',
+    const html = await reservationHtml();
+    expect(html).toMatch(
+      /<span style="float:left;color:#000000">Innospace Tirana<\/span>\s*<span style="float:right"><a href="https:\/\/stackrover\.tech"/,
     );
+  });
+
+  // A phone has no room for both on one line, and a float alone left the name broken in two beside the pill.
+  it("lays the footer out as a row that wraps whole, never mid-name", async () => {
+    const html = await reservationHtml();
+    expect(html).toContain(
+      "overflow:hidden;display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center",
+    );
+  });
+
+  it("names the website nowhere in the footer", async () => {
+    vi.stubEnv("BUSINESS_WEBSITE_URL", "https://site.example.test");
+    const html = await reservationHtml();
+    const footer = html.slice(html.lastIndexOf("border-top:1px solid"));
+    expect(footer).toContain("stackrover.tech");
+    expect(footer).not.toContain("site.example.test");
+    expect(html).not.toContain('href="https://site.example.test');
+    expect(footer).not.toContain(" · ");
   });
 
   it("credits Stack Rover in the footer, as the website does, with its mark and link", async () => {
@@ -628,21 +647,23 @@ describe("escaping the env-supplied copy", () => {
     const html = await reservationHtml();
     expect(html).toContain('alt="Smith &amp; Sons &lt;&quot;Tirana&quot;&gt;"');
     expect(html).toContain(
-      "Smith &amp; Sons &lt;&quot;Tirana&quot;&gt;</span> · <a",
+      '<span style="float:left;color:#000000">Smith &amp; Sons &lt;&quot;Tirana&quot;&gt;</span>',
     );
     expect(html).not.toContain("Smith & Sons");
   });
 
-  // A quote in the URL would end the href and let the rest become attributes.
-  it("escapes the website URL in both the href and the visible text", async () => {
+  // The calendar link still carries it, where a bare quote would end the href.
+  it("never lets a quote in the website URL out into the markup", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-07-16T08:00:00"));
     vi.stubEnv(
       "BUSINESS_WEBSITE_URL",
       'https://x.test/?a=1&b=2"onclick="evil()',
     );
     const html = await reservationHtml();
-    expect(html).toContain(
-      'href="https://x.test/?a=1&amp;b=2&quot;onclick=&quot;evil()"',
-    );
+    vi.useRealTimers();
+    expect(html).toContain("Add to Google Calendar");
+    expect(html).toContain("x.test");
     expect(html).not.toContain('"onclick="evil()');
   });
 
