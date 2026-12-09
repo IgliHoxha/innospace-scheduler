@@ -1218,9 +1218,17 @@ describe("POST /api/reservations - Turnstile", () => {
   it("403 when Cloudflare rejects the token", async () => {
     enable();
     siteverify(false);
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const res = await post({ ...ok, turnstileToken: "bad" });
     expect(res.status).toBe(403);
+    // The form resets its widget after every answer, so pressing again is all it takes.
+    expect(await json(res)).toEqual({
+      ok: false,
+      error:
+        "We couldn't verify that you're human. Please press Reserve again.",
+    });
     expect(db.queryReservations({}).total).toBe(0);
+    warn.mockRestore();
   });
 
   // Fails closed: a Cloudflare outage must not become a way in.

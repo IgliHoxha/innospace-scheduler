@@ -6,6 +6,7 @@ export function ReserveBar({
   needsApproval,
   canReserve,
   busy,
+  checking,
   onReserve,
 }: {
   /** Booth, day and range, or null while there is no bookable pick. */
@@ -14,6 +15,8 @@ export function ReserveBar({
   needsApproval: boolean;
   canReserve: boolean;
   busy: boolean;
+  /** Reserve is held until the bot check answers. */
+  checking: boolean;
   onReserve: () => void;
 }) {
   return (
@@ -35,7 +38,7 @@ export function ReserveBar({
         )}
       </div>
       <button className="btn" disabled={!canReserve} onClick={onReserve}>
-        {busy ? "Reservation…" : "Reserve"}
+        {busy ? "Reservation…" : checking ? "Checking…" : "Reserve"}
       </button>
     </div>
   );

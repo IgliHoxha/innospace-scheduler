@@ -238,7 +238,7 @@ export async function POST(req: NextRequest) {
   // The bot check answers first, so a bot learns nothing about the address.
   if (!human) {
     return jsonError(
-      "We couldn't verify that you're human. Please reload and retry.",
+      "We couldn't verify that you're human. Please press Reserve again.",
       403,
     );
   }

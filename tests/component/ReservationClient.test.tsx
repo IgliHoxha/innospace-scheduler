@@ -16,8 +16,19 @@ import {
   mountForm,
   reply,
 } from "../helpers/dom";
+import { CHECK_WAIT_MS } from "@/app/_booking/use-turnstile";
+import { CHECK_PROMPT, checkFailedMessage } from "@/lib/bot-check";
 
-vi.mock("next/script", () => ({ default: () => null }));
+// Cloudflare's script never loads here; a test refuses it through the handler the form gave.
+const script = vi.hoisted(() => ({
+  refuse: undefined as (() => void) | undefined,
+}));
+vi.mock("next/script", () => ({
+  default: (p: { onError?: () => void }) => {
+    script.refuse = p.onError;
+    return null;
+  },
+}));
 // Only what the screen hands it is of interest here; the menu has its own test.
 vi.mock("@/components/Topbar", () => ({
   Topbar: (p: {
@@ -1318,16 +1329,15 @@ describe("a guest offered Google sign-in", () => {
     expect(document.getElementById("repeatWeeks")).toBeNull();
   });
 
-  it("still faces the bot check as a guest, and is told to complete it", async () => {
+  it("still faces the bot check as a guest, which Reserve waits for", async () => {
     mountForm({ turnstileSiteKey: "site-key" });
     await waitFor(() => expect(form.pick()).toBe("09:00-10:00"));
     const user = (await import("@testing-library/user-event")).default.setup();
     await fillGuest(user);
     expect(document.querySelector(".turnstile-slot")).not.toBeNull();
     await user.click(form.reserve());
-    expect(form.alerts()).toEqual([
-      "Please complete the human check below, then reserve again.",
-    ]);
+    expect(form.reserve().textContent).toBe("Checking…");
+    expect(form.alerts()).toEqual([]);
     expect(server.posts).toEqual([]);
   });
 
@@ -1409,17 +1419,33 @@ function fakeTurnstile() {
 describe("the bot check a guest faces", () => {
   afterEach(() => {
     delete window.turnstile;
+    vi.restoreAllMocks();
   });
 
   const slot = () => document.querySelector(".turnstile-slot")!;
+  const FAILED = checkFailedMessage("failed", false);
 
-  async function guarded() {
-    const widget = fakeTurnstile();
-    const view = mountForm({ turnstileSiteKey: "site-key" });
+  /** A guest ready to reserve, with no widget until a test supplies one. */
+  async function unguarded(props: Parameters<typeof mountForm>[0] = {}) {
+    const view = mountForm({ turnstileSiteKey: "site-key", ...props });
     await waitFor(() => expect(form.pick()).toBe("09:00-10:00"));
     await fillGuest(view.user);
+    return view;
+  }
+
+  async function guarded(props: Parameters<typeof mountForm>[0] = {}) {
+    const widget = fakeTurnstile();
+    const view = await unguarded(props);
     await waitFor(() => expect(widget.options).not.toBeNull());
     return { ...view, widget };
+  }
+
+  /** Runs out the wait a held Reserve gives the check, without faking the timers. */
+  async function waitOut(press: () => Promise<void>) {
+    const timers = vi.spyOn(window, "setTimeout");
+    await press();
+    const wait = timers.mock.calls.find(([, ms]) => ms === CHECK_WAIT_MS);
+    act(() => (wait![0] as () => void)());
   }
 
   // Past the 200ms the widget polls for its script, so a late load would have shown.
@@ -1451,18 +1477,48 @@ describe("the bot check a guest faces", () => {
     expect(slot().className).toBe("turnstile-slot ");
     widget.fire("before-interactive-callback");
     expect(slot().className).toBe("turnstile-slot is-challenging");
+    // Nobody pressed Reserve, so the widget is not yet anyone's fault.
+    expect(form.alerts()).toEqual([]);
     widget.fire("after-interactive-callback");
     expect(slot().className).toBe("turnstile-slot ");
   });
 
-  it("opens the slot when Reserve is pressed before a token was earned", async () => {
-    const { user } = await guarded();
+  it("holds a Reserve pressed before the token, then sends it with no second press", async () => {
+    const { user, widget } = await guarded();
     await user.click(form.reserve());
-    expect(slot().className).toBe("turnstile-slot is-challenging");
+    expect(form.reserve().textContent).toBe("Checking…");
+    expect(form.reserve().disabled).toBe(true);
+    // Nothing of Cloudflare's is on screen, so nothing is asked of the person.
+    expect(form.alerts()).toEqual([]);
+    expect(slot().className).toBe("turnstile-slot ");
     expect(server.posts).toEqual([]);
+
+    widget.fire("callback", "tok-A");
+    await waitFor(() => expect(form.banner()).not.toBe(""));
+    expect(server.posts).toHaveLength(1);
+    expect(server.posts[0].turnstileToken).toBe("tok-A");
+    expect(form.reserve().textContent).toBe("Reserve");
   });
 
-  it("sends the token it earned, then spends it so the next booking needs another", async () => {
+  it("asks for the challenge only while Cloudflare shows one, and books once it is solved", async () => {
+    const { user, widget } = await guarded();
+    await user.click(form.reserve());
+    widget.fire("before-interactive-callback");
+    expect(slot().className).toBe("turnstile-slot is-challenging");
+    expect(form.alerts()).toEqual([CHECK_PROMPT]);
+    // "Below" has to be true: the prompt sits right over the widget.
+    expect(document.querySelector("p.error")!.nextElementSibling).toBe(slot());
+    expect(server.posts).toEqual([]);
+
+    widget.fire("after-interactive-callback");
+    widget.fire("callback", "tok-A");
+    await waitFor(() => expect(form.banner()).not.toBe(""));
+    expect(form.alerts()).toEqual([]);
+    expect(server.posts).toHaveLength(1);
+    expect(server.posts[0].turnstileToken).toBe("tok-A");
+  });
+
+  it("sends the token it earned, then spends it and waits for the next booking's", async () => {
     const { user, widget } = await guarded();
     widget.fire("callback", "tok-A");
     await user.click(form.reserve());
@@ -1472,10 +1528,35 @@ describe("the bot check a guest faces", () => {
 
     await waitFor(() => expect(form.reserve().disabled).toBe(false));
     await user.click(form.reserve());
-    expect(form.alerts()).toEqual([
-      "Please complete the human check below, then reserve again.",
-    ]);
+    expect(form.reserve().textContent).toBe("Checking…");
+    expect(form.alerts()).toEqual([]);
     expect(server.posts).toHaveLength(1);
+    widget.fire("callback", "tok-B");
+    await waitFor(() => expect(server.posts).toHaveLength(2));
+    expect(server.posts[1].turnstileToken).toBe("tok-B");
+  });
+
+  // The press that used to be refused: Reserve again while the widget re-runs.
+  it("waits for a fresh token on the press right after a refusal", async () => {
+    const { user, widget } = await guarded();
+    server.replies.push({
+      status: 403,
+      body: { ok: false, error: "We couldn't verify that you're human." },
+    });
+    widget.fire("callback", "tok-A");
+    await user.click(form.reserve());
+    await waitFor(() =>
+      expect(form.alerts()).toEqual(["We couldn't verify that you're human."]),
+    );
+    expect(widget.resets).toEqual(["w-1"]);
+
+    await waitFor(() => expect(form.reserve().disabled).toBe(false));
+    await user.click(form.reserve());
+    expect(form.alerts()).toEqual([]);
+    expect(server.posts).toHaveLength(1);
+    widget.fire("callback", "tok-B");
+    await waitFor(() => expect(server.posts).toHaveLength(2));
+    expect(server.posts[1].turnstileToken).toBe("tok-B");
   });
 
   it("spends the token after a refusal too, since Cloudflare accepts it once", async () => {
@@ -1492,18 +1573,176 @@ describe("the bot check a guest faces", () => {
     expect(widget.resets).toEqual(["w-1"]);
   });
 
-  it("never sends a token that expired, errored or timed out", async () => {
-    const { user, widget } = await guarded();
-    for (const lapse of [
-      "expired-callback",
-      "error-callback",
-      "timeout-callback",
-    ] as const) {
+  it.each(["expired-callback", "error-callback", "timeout-callback"] as const)(
+    "never sends a token lost to the %s, and waits for the next",
+    async (lapse) => {
+      const { user, widget } = await guarded();
       widget.fire("callback", "tok-A");
       widget.fire(lapse);
       await user.click(form.reserve());
+      expect(form.reserve().textContent).toBe("Checking…");
       expect(server.posts).toEqual([]);
-    }
+      widget.fire("callback", "tok-B");
+      await waitFor(() => expect(server.posts).toHaveLength(1));
+      expect(server.posts[0].turnstileToken).toBe("tok-B");
+    },
+  );
+
+  it("names the check as the fault when it fails mid-wait, and tries afresh on the next press", async () => {
+    const { user, widget } = await guarded();
+    await user.click(form.reserve());
+    widget.fire("error-callback", "600010");
+    await waitFor(() => expect(form.alerts()).toEqual([FAILED]));
+    expect(form.reserve().textContent).toBe("Reserve");
+    expect(form.reserve().disabled).toBe(false);
+    expect(server.posts).toEqual([]);
+    expect(widget.resets).toEqual([]);
+
+    await user.click(form.reserve());
+    expect(widget.resets).toEqual(["w-1"]);
+    expect(form.alerts()).toEqual([]);
+    expect(form.reserve().textContent).toBe("Checking…");
+    widget.fire("callback", "tok-B");
+    await waitFor(() => expect(server.posts).toHaveLength(1));
+    expect(server.posts[0].turnstileToken).toBe("tok-B");
+  });
+
+  it("says nothing of a check that failed before anyone pressed Reserve, and retries it on the press", async () => {
+    const { user, widget } = await guarded();
+    widget.fire("error-callback", "300030");
+    expect(form.alerts()).toEqual([]);
+    await user.click(form.reserve());
+    expect(widget.resets).toEqual(["w-1"]);
+    expect(form.reserve().textContent).toBe("Checking…");
+    expect(form.alerts()).toEqual([]);
+    widget.fire("error-callback", "300030");
+    await waitFor(() => expect(form.alerts()).toEqual([FAILED]));
+    expect(server.posts).toEqual([]);
+  });
+
+  it("books on the widget's own retry when nobody had to be told", async () => {
+    const { user, widget } = await guarded();
+    widget.fire("error-callback", "600010");
+    widget.fire("callback", "tok-A");
+    await user.click(form.reserve());
+    await waitFor(() => expect(server.posts).toHaveLength(1));
+    expect(server.posts[0].turnstileToken).toBe("tok-A");
+    expect(form.alerts()).toEqual([]);
+    // Recovered, so the next press waits on the spent token's reset and adds none.
+    await waitFor(() => expect(form.reserve().disabled).toBe(false));
+    await user.click(form.reserve());
+    expect(form.reserve().textContent).toBe("Checking…");
+    expect(widget.resets).toEqual(["w-1"]);
+  });
+
+  it("tells a blocked frame apart from a failed check", async () => {
+    const { user, widget } = await guarded();
+    await user.click(form.reserve());
+    widget.fire("error-callback", "200500");
+    await waitFor(() =>
+      expect(form.alerts()).toEqual([checkFailedMessage("blocked", false)]),
+    );
+  });
+
+  it("tells a browser Cloudflare does not support", async () => {
+    const { user, widget } = await guarded();
+    await user.click(form.reserve());
+    widget.fire("unsupported-callback");
+    await waitFor(() =>
+      expect(form.alerts()).toEqual([checkFailedMessage("unsupported", false)]),
+    );
+    expect(server.posts).toEqual([]);
+  });
+
+  it("points at Google as the way round when sign-in is on", async () => {
+    const { user, widget } = await guarded({ googleSignIn: true });
+    await user.click(form.reserve());
+    widget.fire("error-callback", "600010");
+    await waitFor(() =>
+      expect(form.alerts()).toEqual([checkFailedMessage("failed", true)]),
+    );
+    expect(form.alerts()[0]).toMatch(/Signing in with Google/);
+  });
+
+  it("says at once that the check could not load when its script was refused", async () => {
+    const { user } = await unguarded();
+    act(() => script.refuse?.());
+    // Nobody asked yet.
+    expect(form.alerts()).toEqual([]);
+    await user.click(form.reserve());
+    await waitFor(() =>
+      expect(form.alerts()).toEqual([checkFailedMessage("blocked", false)]),
+    );
+    expect(form.reserve().textContent).toBe("Reserve");
+    expect(form.reserve().disabled).toBe(false);
+    expect(server.posts).toEqual([]);
+  });
+
+  it("answers a Reserve already waiting when the script is refused", async () => {
+    const { user } = await unguarded();
+    await user.click(form.reserve());
+    expect(form.reserve().textContent).toBe("Checking…");
+    act(() => script.refuse?.());
+    await waitFor(() =>
+      expect(form.alerts()).toEqual([checkFailedMessage("blocked", false)]),
+    );
+  });
+
+  it("books after all once a refused script arrives", async () => {
+    const { user } = await unguarded();
+    act(() => script.refuse?.());
+    const widget = fakeTurnstile();
+    await waitFor(() => expect(widget.options).not.toBeNull());
+    await user.click(form.reserve());
+    expect(form.reserve().textContent).toBe("Checking…");
+    // The widget only just started, so the press must not restart it.
+    expect(widget.resets).toEqual([]);
+    widget.fire("callback", "tok-A");
+    await waitFor(() => expect(server.posts).toHaveLength(1));
+    expect(server.posts[0].turnstileToken).toBe("tok-A");
+  });
+
+  it("gives up on a script that never arrives, and calls it blocked", async () => {
+    const { user } = await unguarded();
+    await waitOut(() => user.click(form.reserve()));
+    await waitFor(() =>
+      expect(form.alerts()).toEqual([checkFailedMessage("blocked", false)]),
+    );
+    expect(form.reserve().disabled).toBe(false);
+    expect(server.posts).toEqual([]);
+  });
+
+  it("gives up on a widget that never answers, and calls it slow", async () => {
+    const { user, widget } = await guarded();
+    await waitOut(() => user.click(form.reserve()));
+    await waitFor(() =>
+      expect(form.alerts()).toEqual([checkFailedMessage("slow", false)]),
+    );
+    expect(server.posts).toEqual([]);
+    // Too late for that press, but the token is kept for the next.
+    widget.fire("callback", "tok-A");
+    await user.click(form.reserve());
+    await waitFor(() => expect(server.posts).toHaveLength(1));
+    expect(server.posts[0].turnstileToken).toBe("tok-A");
+  });
+
+  it("drops a held Reserve when the booking was changed during the wait", async () => {
+    const { user, widget } = await guarded();
+    await user.click(form.reserve());
+    await user.click(screen.getByRole("button", { name: "30 min" }));
+    expect(form.pick()).toBe("09:00-09:30");
+    widget.fire("callback", "tok-A");
+    await waitFor(() => expect(form.reserve().textContent).toBe("Reserve"));
+    expect(server.posts).toEqual([]);
+    expect(form.alerts()).toEqual([]);
+
+    // The token is still unspent, so the next press goes straight out.
+    await user.click(form.reserve());
+    await waitFor(() => expect(server.posts).toHaveLength(1));
+    expect(server.posts[0]).toMatchObject({
+      end: "09:30",
+      turnstileToken: "tok-A",
+    });
   });
 
   it("waits for Cloudflare's script, which loads after the form", async () => {
@@ -1514,10 +1753,36 @@ describe("the bot check a guest faces", () => {
     await waitFor(() => expect(widget.slot).toBe(slot()));
   });
 
+  it("books a Reserve pressed before the script had loaded", async () => {
+    const { user } = await unguarded();
+    await user.click(form.reserve());
+    expect(form.reserve().textContent).toBe("Checking…");
+    const widget = fakeTurnstile();
+    await waitFor(() => expect(widget.options).not.toBeNull());
+    widget.fire("callback", "tok-A");
+    await waitFor(() => expect(server.posts).toHaveLength(1));
+    expect(server.posts[0].turnstileToken).toBe("tok-A");
+  });
+
   it("removes the widget when the form goes", async () => {
     const { widget, unmount } = await guarded();
     unmount();
     expect(widget.removed).toEqual(["w-1"]);
+  });
+
+  it("lets go of a Reserve still waiting when the form goes", async () => {
+    const { user, widget, unmount } = await guarded();
+    const timers = vi.spyOn(window, "setTimeout");
+    const cleared = vi.spyOn(window, "clearTimeout");
+    await user.click(form.reserve());
+    const at = timers.mock.calls.findIndex(([, ms]) => ms === CHECK_WAIT_MS);
+    unmount();
+    // The wait's own timer is stopped, so nothing fires into a form that is gone.
+    expect(cleared).toHaveBeenCalledWith(timers.mock.results[at].value);
+    widget.fire("callback", "tok-A");
+    await new Promise((r) => setTimeout(r, 50));
+    expect(server.posts).toEqual([]);
+    expect(rejections).toEqual([]);
   });
 });
 

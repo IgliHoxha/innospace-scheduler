@@ -19,6 +19,7 @@ import { useTurnstile } from "./_booking/use-turnstile";
 import { SiteFooter } from "@/components/SiteFooter";
 import { Topbar } from "@/components/Topbar";
 import { MAX_NOTE, type Booth, type Reservation } from "@/lib/types";
+import { CHECK_PROMPT, checkFailedMessage } from "@/lib/bot-check";
 import {
   canonicalEmail,
   guestProblems,
@@ -121,6 +122,8 @@ export default function ReservationClient({
   const [end, setEnd] = useState("");
   const [note, setNote] = useState("");
   const [reservation, setReservation] = useState(false);
+  // Reserve was pressed and is waiting on the bot check, which the bar says.
+  const [checking, setChecking] = useState(false);
   const [error, setError] = useState("");
   // What the server refused and why, so Reserve cannot repeat it.
   const [refused, setRefused] = useState(NO_VERDICTS);
@@ -306,6 +309,7 @@ export default function ReservationClient({
     !!end &&
     !problem &&
     !reservation &&
+    !checking &&
     !refusal &&
     member !== undefined;
 
@@ -434,10 +438,22 @@ export default function ReservationClient({
       return;
     }
 
-    if (turnstileSiteKey && !turnstile.token) {
-      turnstile.challenge();
-      setError("Please complete the human check below, then reserve again.");
-      return;
+    // A check still working is waited for, never handed to the person as their fault.
+    let turnstileToken = turnstile.token;
+    if (turnstileSiteKey && !turnstileToken) {
+      setError("");
+      setChecking(true);
+      const earned = await turnstile.earn();
+      setChecking(false);
+      if (!earned.ok) {
+        if (earned.reason !== "gone") {
+          setError(checkFailedMessage(earned.reason, googleSignIn));
+        }
+        return;
+      }
+      // Edited during the wait, so this press no longer names what is on the form.
+      if (liveAttempt.current !== attempt) return;
+      turnstileToken = earned.token;
     }
 
     setReservation(true);
@@ -453,7 +469,7 @@ export default function ReservationClient({
           start,
           end,
           note,
-          turnstileToken: turnstile.token,
+          turnstileToken,
           // A member's identity comes from their session, never the body.
           ...(member ? {} : who.guest),
           ...(repeatWeeks > 1 ? { repeatWeeks } : {}),
@@ -656,7 +672,11 @@ export default function ReservationClient({
             <Script
               src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit"
               strategy="afterInteractive"
+              onError={turnstile.blocked}
             />
+            {checking && turnstile.challenging && (
+              <p className="error">{CHECK_PROMPT}</p>
+            )}
             <div
               ref={turnstile.slotRef}
               className={`turnstile-slot ${turnstile.challenging ? "is-challenging" : ""}`}
@@ -681,6 +701,7 @@ export default function ReservationClient({
           needsApproval={willNeedApproval}
           canReserve={canReserve}
           busy={reservation}
+          checking={checking}
           onReserve={reserve}
         />
       </div>

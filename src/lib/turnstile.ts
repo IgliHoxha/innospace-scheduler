@@ -45,8 +45,14 @@ export async function verifyTurnstile(
       console.error("[turnstile] siteverify HTTP", res.status);
       return false;
     }
-    const data = (await res.json()) as { success?: unknown };
-    return data?.success === true;
+    const data = (await res.json()) as {
+      success?: unknown;
+      "error-codes"?: unknown;
+    } | null;
+    if (data?.success === true) return true;
+    // Cloudflare's reason is the only trace a refused guest leaves.
+    console.warn("[turnstile] token refused:", data?.["error-codes"] ?? data);
+    return false;
   } catch (err) {
     console.error("[turnstile] siteverify failed:", err);
     return false;

@@ -70,8 +70,38 @@ describe("verifyTurnstile", () => {
 
   it("rejects a token Cloudflare denies", async () => {
     bothKeys();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     siteverifyOk(false);
     await expect(verifyTurnstile("tok")).resolves.toBe(false);
+    expect(warn).toHaveBeenCalledTimes(1);
+  });
+
+  // A refused guest leaves no other trace, and the code says which of the causes it was.
+  it("logs Cloudflare's reason for a denial, and never the token or the secret", async () => {
+    bothKeys();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    fetchMock.mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        success: false,
+        "error-codes": ["timeout-or-duplicate"],
+      }),
+    });
+    await expect(verifyTurnstile("tok-secret-123")).resolves.toBe(false);
+    expect(warn).toHaveBeenCalledWith("[turnstile] token refused:", [
+      "timeout-or-duplicate",
+    ]);
+    const logged = JSON.stringify(warn.mock.calls);
+    expect(logged).not.toContain("tok-secret-123");
+    expect(logged).not.toContain("1x0000000000000000000000000000000AA");
+  });
+
+  it("logs nothing for a token Cloudflare confirms", async () => {
+    bothKeys();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    siteverifyOk(true);
+    await verifyTurnstile("tok");
+    expect(warn).not.toHaveBeenCalled();
   });
 
   it("posts the secret, the token and the client IP", async () => {
@@ -131,6 +161,7 @@ describe("verifyTurnstile", () => {
 
   it("rejects a malformed body (success must be exactly true)", async () => {
     bothKeys();
+    vi.spyOn(console, "warn").mockImplementation(() => {});
     for (const body of [{}, { success: "true" }, { success: 1 }, null]) {
       fetchMock.mockResolvedValue({ ok: true, json: async () => body });
       await expect(verifyTurnstile("tok")).resolves.toBe(false);
