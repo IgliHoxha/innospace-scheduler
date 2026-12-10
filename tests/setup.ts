@@ -49,6 +49,7 @@ for (const key of [
   "GOOGLE_CLIENT_ID",
   "GOOGLE_CLIENT_SECRET",
   "DATA_FILE",
+  "SKIP_BUILD_CHECKS",
 ]) {
   delete process.env[key];
 }

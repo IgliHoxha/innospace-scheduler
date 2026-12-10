@@ -10,7 +10,8 @@ logs="$RUNNER_TEMP/checks"
 mkdir -p "$logs"
 static="format:check knip"
 if needed "${CODE:-}"; then static="$static lint typecheck:tests"; fi
-if needed "${APP:-}"; then static="$static typecheck"; fi
+# The routes' types are written first: the image build no longer checks them, and tsc reads them here.
+if needed "${APP:-}"; then static="$static typegen typecheck"; fi
 
 # One after another: all at once they took the cores from the suite's slowest file and saved nothing.
 (

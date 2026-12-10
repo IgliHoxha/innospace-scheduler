@@ -1,6 +1,11 @@
+// Set only by the pipeline's image build: its release waits for the same lint and types in the checks.
+const checkedInCi = process.env.SKIP_BUILD_CHECKS === "1";
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
+  typescript: { ignoreBuildErrors: checkedInCi },
+  eslint: { ignoreDuringBuilds: checkedInCi },
   output: "standalone",
   // Kept external so the native .node binary loads from node_modules.
   serverExternalPackages: ["better-sqlite3"],

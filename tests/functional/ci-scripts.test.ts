@@ -516,13 +516,19 @@ describe("what a push changes of the live release", () => {
 
 describe("the checks of a change", () => {
   const ALWAYS = ["format:check", "knip", "test"];
-  const ALL = [...ALWAYS, "lint", "typecheck", "typecheck:tests"].sort();
+  const ALL = [
+    ...ALWAYS,
+    "lint",
+    "typecheck",
+    "typecheck:tests",
+    "typegen",
+  ].sort();
   const ran = (done: Run) =>
     called(done, "npm")
       .map(([verb, name]) => (verb === "run" ? name : verb))
       .sort();
 
-  it("are all six unless an answer says plainly that one is not needed", () => {
+  it("are all seven unless an answer says plainly that one is not needed", () => {
     const answers: Env[] = [{}, { CODE: "true", APP: "true" }, { CODE: "" }];
     for (const env of answers) {
       const done = run("checks", env);
@@ -538,7 +544,15 @@ describe("the checks of a change", () => {
     const calls = called(done, "npm");
     expect(
       calls.map(([, name]) => name).filter((name) => name !== "test"),
-    ).toEqual(["format:check", "knip", "lint", "typecheck:tests", "typecheck"]);
+    ).toEqual([
+      "format:check",
+      "knip",
+      "lint",
+      "typecheck:tests",
+      // The image build no longer checks the routes' types: written here, right before they are read.
+      "typegen",
+      "typecheck",
+    ]);
     expect(existsSync(path.join(done.io, "overlapped"))).toBe(false);
     expect(calls.find(([, name]) => name === "test")).toEqual([
       "run",
@@ -554,10 +568,12 @@ describe("the checks of a change", () => {
     expect(ran(done)).toEqual(ALWAYS);
   });
 
-  it("leave out the app's typecheck alone for a change to the tests", () => {
+  it("leave out the app's typecheck and the routes' types alone for a change to the tests", () => {
     const done = run("checks", { CODE: "true", APP: "false" });
     expect(done.status).toBe(0);
-    expect(ran(done)).toEqual(ALL.filter((name) => name !== "typecheck"));
+    expect(ran(done)).toEqual(
+      ALL.filter((name) => name !== "typecheck" && name !== "typegen"),
+    );
   });
 
   it("show the suite as it runs and each other check whole, in a group of its own", () => {
@@ -576,7 +592,7 @@ describe("the checks of a change", () => {
       expect(done.status, name).toBe(1);
       expect(ran(done)).toEqual(ALL);
       expect(done.out.match(/::group::npm run [\w:]+: passed/g)).toHaveLength(
-        name === "test" ? 5 : 4,
+        name === "test" ? 6 : 5,
       );
       if (name === "test") continue;
       expect(done.out).toContain(`::group::npm run ${name}: failed\n`);
@@ -841,6 +857,8 @@ describe("the image build", () => {
         `sha-${SHA}`,
         "--config",
         "fly.toml.example",
+        "--build-arg",
+        "SKIP_BUILD_CHECKS=1",
       ],
     ]);
     expect(called(done, "sleep")).toEqual([]);
