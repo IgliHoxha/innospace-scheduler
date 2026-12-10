@@ -762,3 +762,13 @@ describe("the sandbox the packages run in", () => {
     expect(sandbox).toContain('[ "${GITHUB_ACTIONS:-}" = true ] ||');
   });
 });
+
+// Fly's builder is one per organisation, and a cache mount with no id is keyed by its path alone.
+describe("Next's compiler cache in the image build", () => {
+  it("is a mount of this app's own, held by one build at a time", () => {
+    expect(dockerfile).toContain(
+      "RUN --mount=type=cache,id=innospace-scheduler-next,target=/app/.next/cache,sharing=locked npm run build",
+    );
+    expect(dockerfile.match(/target=\/app\/\.next\/cache/g)).toHaveLength(1);
+  });
+});

@@ -15,7 +15,8 @@ COPY --from=deps /app/node_modules ./node_modules
 COPY . .
 ENV NEXT_TELEMETRY_DISABLED=1
 # Next keeps its compiler cache here, so a rebuild recompiles only what changed.
-RUN --mount=type=cache,target=/app/.next/cache npm run build
+# Its own id, one build at a time: every app on the builder mounts this path, and a shared cache mixed their modules.
+RUN --mount=type=cache,id=innospace-scheduler-next,target=/app/.next/cache,sharing=locked npm run build
 
 # ---- Runtime ----
 FROM node:22-alpine AS runner
