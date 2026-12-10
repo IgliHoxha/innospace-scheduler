@@ -8,7 +8,7 @@ log="$RUNNER_TEMP/build.log"
 
 # Only a dropped builder connection is retried; a real build error fails at once.
 for attempt in 1 2 3; do
-  # The build skips its own lint and type pass: the checks beside it run both, and no release goes out without them.
+  # The build skips its own lint, which the checks beside it run; its type pass stays, the one check of a page's props.
   flyctl deploy --build-only --push --remote-only --image-label "$IMAGE_LABEL" --config fly.toml.example --build-arg SKIP_BUILD_CHECKS=1 2>&1 | tee "$log" && exit 0
   grep -qE 'rpc error: code = Unavailable|error reading from server: EOF' "$log" || exit 1
   echo "::warning::The builder dropped the connection (attempt $attempt of 3), retrying."

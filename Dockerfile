@@ -14,7 +14,7 @@ WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
 ENV NEXT_TELEMETRY_DISABLED=1
-# The pipeline passes 1, having linted and type-checked the commit itself, and next.config.mjs then skips both.
+# The pipeline passes 1, having linted the commit itself, and next.config.mjs then skips the build's lint alone.
 ARG SKIP_BUILD_CHECKS=0
 # Next keeps its compiler cache here, so a rebuild recompiles only what changed.
 # Its own id, one build at a time: every app on the builder mounts this path, and a shared cache mixed their modules.

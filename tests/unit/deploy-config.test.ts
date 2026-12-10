@@ -780,7 +780,7 @@ describe("Next's compiler cache in the image build", () => {
   });
 });
 
-// The checks lint and type-check every commit, and no image is released unless they passed.
+// The checks lint every commit; a page's props are held to Next's signature by the build's type pass alone.
 describe("the build's own lint and type pass", () => {
   const config = async (flag?: string) => {
     vi.resetModules();
@@ -804,10 +804,10 @@ describe("the build's own lint and type pass", () => {
     expect(nextConfig.typescript?.ignoreBuildErrors).toBe(false);
   });
 
-  it("is skipped only on a plain 1, which the pipeline's build passes", async () => {
+  it("skips lint alone on a plain 1, which the pipeline's build passes", async () => {
     const built = await config("1");
-    expect(built.typescript).toEqual({ ignoreBuildErrors: true });
     expect(built.eslint).toEqual({ ignoreDuringBuilds: true });
+    expect(built.typescript).toEqual({ ignoreBuildErrors: false });
   });
 
   it("reaches the build as an argument that is off unless given", () => {

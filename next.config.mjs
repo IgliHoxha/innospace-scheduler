@@ -1,11 +1,12 @@
-// Set only by the pipeline's image build: its release waits for the same lint and types in the checks.
-const checkedInCi = process.env.SKIP_BUILD_CHECKS === "1";
+// Set only by the pipeline's image build: its release waits for the same lint in the checks.
+const lintedInCi = process.env.SKIP_BUILD_CHECKS === "1";
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
-  typescript: { ignoreBuildErrors: checkedInCi },
-  eslint: { ignoreDuringBuilds: checkedInCi },
+  // Never skipped: only the build's type pass holds a page's props to Next's signature.
+  typescript: { ignoreBuildErrors: false },
+  eslint: { ignoreDuringBuilds: lintedInCi },
   output: "standalone",
   // Kept external so the native .node binary loads from node_modules.
   serverExternalPackages: ["better-sqlite3"],
