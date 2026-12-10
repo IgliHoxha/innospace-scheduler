@@ -148,6 +148,13 @@ function preheaderHtml(text: string): string {
   return `<div style="display:none;font-size:0;line-height:0;max-height:0;max-width:0;opacity:0;overflow:hidden;mso-hide:all">${escapeHtml(text)}${PREHEADER_PAD}</div>`;
 }
 
+// From this width the footer's two halves share a line: no phone is this wide, and Gmail's card always is.
+const FOOTER_WIDE_PX = 481;
+
+// Gmail honours a style block only from the head and strips every flex property, so the footer is
+// stacked as written and this one rule floats its halves apart where both fit.
+const HEAD = `<head><meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" /><style>@media screen and (min-width:${FOOTER_WIDE_PX}px){.footer-name{float:left}.footer-credit{float:right}}</style></head>`;
+
 function shell(opts: {
   accent: string;
   heading: string;
@@ -162,7 +169,10 @@ function shell(opts: {
       </div>`;
   // Type zeroed too: an empty div's line box would fatten the 2px rule.
   const accentRule = `<div style="height:2px;line-height:2px;font-size:0;background:${accent}">&nbsp;</div>`;
-  return `
+  return `<!doctype html>
+<html lang="en">
+${HEAD}
+<body>
   ${preheaderHtml(preheader)}
   <div style="background:${COLORS.accentBg};padding:28px 12px;font-family:${FONT_STACK}">
     <div style="max-width:560px;margin:0 auto;background:${COLORS.background};border-radius:14px;overflow:hidden;border:1px solid ${COLORS.border}">
@@ -173,11 +183,13 @@ function shell(opts: {
         ${bodyHtml}
       </div>
       <div style="padding:14px 28px;background:${COLORS.footerBg};border-top:1px solid ${COLORS.divider};color:${COLORS.footerText};font-size:12px;line-height:32px;overflow:hidden">
-        <span style="float:left;color:${INK}">${escapeHtml(org)}</span>
-        <span style="float:right">${creditPill()}</span>
+        <span class="footer-name" style="display:block;color:${INK}">${escapeHtml(org)}</span>
+        <span class="footer-credit" style="display:block;line-height:0">${creditPill()}</span>
       </div>
     </div>
-  </div>`;
+  </div>
+</body>
+</html>`;
 }
 
 function cancelBlock(token: string, label: string, note: string): string {
