@@ -52,14 +52,6 @@ function creditMarkUrl(): string {
   return `${baseUrl()}/stackrover-mark.png?v=${CREDIT_MARK_VERSION}`;
 }
 
-// One half of the footer: a block that moves to the next line whole, never breaking inside.
-const FOOTER_HALF =
-  "display:inline-block;vertical-align:middle;line-height:32px;text-align:left";
-
-// A full-width last line of no height, so the line holding both halves is justified to the edges.
-const FOOTER_SPREAD =
-  '<span style="display:inline-block;width:100%;height:0;line-height:0;font-size:0">&nbsp;</span>';
-
 // The website footer's "Created by" pill.
 function creditPill(): string {
   return `<a href="${CREDIT_URL}" style="display:inline-block;padding:4px 12px 4px 4px;border-radius:9999px;background:#f6f5f6;border:1px solid #e2dfe2;color:${INK};text-decoration:none;font-size:12px;line-height:22px;white-space:nowrap"><img src="${escapeHtml(creditMarkUrl())}" alt="" width="22" height="22" style="width:22px;height:22px;vertical-align:middle;border:0;margin-right:8px" /><span style="vertical-align:middle">Created by <span style="font-size:13px;font-weight:700;color:${INK}">stackrover.tech</span></span></a>`;
@@ -180,10 +172,9 @@ function shell(opts: {
         <h1 style="margin:0 0 16px;color:${accent};font-size:22px">${heading}</h1>
         ${bodyHtml}
       </div>
-      <div style="padding:14px 28px;background:${COLORS.footerBg};border-top:1px solid ${COLORS.divider};color:${COLORS.footerText};font-size:12px;line-height:0;overflow:hidden;text-align:justify">
-        <span style="${FOOTER_HALF};color:${INK}">${escapeHtml(org)}</span>
-        <span style="${FOOTER_HALF}">${creditPill()}</span>
-        ${FOOTER_SPREAD}
+      <div style="padding:14px 28px;background:${COLORS.footerBg};border-top:1px solid ${COLORS.divider};color:${COLORS.footerText};font-size:12px;line-height:32px;overflow:hidden">
+        <span style="float:left;color:${INK}">${escapeHtml(org)}</span>
+        <span style="float:right">${creditPill()}</span>
       </div>
     </div>
   </div>`;

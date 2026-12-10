@@ -83,31 +83,28 @@ describe("email logo", () => {
     expect(svg).not.toContain("prefers-color-scheme");
   });
 
-  it("writes the business name in black on the footer's left, ahead of the credit", async () => {
+  it("floats the business name left in black and the credit right, in that order", async () => {
     vi.stubEnv("BUSINESS_NAME", "Innospace Tirana");
     const html = await reservationHtml();
     expect(html).toMatch(
-      /<span style="display:inline-block;vertical-align:middle;line-height:32px;text-align:left;color:#000000">Innospace Tirana<\/span>\s+<span style="display:inline-block;vertical-align:middle;line-height:32px;text-align:left"><a href="https:\/\/stackrover\.tech"/,
+      /<span style="float:left;color:#000000">Innospace Tirana<\/span>\s*<span style="float:right"><a href="https:\/\/stackrover\.tech"/,
     );
   });
 
-  // Gmail on a phone kept a flex row but not its wrap, and squeezed the name into two lines beside the pill.
-  it("lays the footer out with neither flex nor floats, as blocks that wrap whole", async () => {
+  // Gmail's phone app squeezed the name in a flex row, and Gmail on the web would not spread justified blocks.
+  it("lays the footer out with the two floats alone, the one thing Gmail draws as written", async () => {
     const html = await reservationHtml();
     const footer = html.slice(html.lastIndexOf("border-top:1px solid"));
     expect(footer).not.toContain("flex");
-    expect(footer).not.toContain("float");
-    expect(footer).toContain(
-      "line-height:0;overflow:hidden;text-align:justify",
-    );
+    expect(footer).not.toContain("justify");
+    expect(footer).not.toContain("inline-block;width:100%");
+    expect(footer.match(/float:/g)).toHaveLength(2);
   });
 
-  // Only a line that is not the last is justified, so the spreader must close the footer.
-  it("ends the footer on a full-width line of no height, which pushes the credit to the right edge", async () => {
+  // Without it the floats hang out of the footer and its background ends above them.
+  it("has the footer contain its floats, on lines as tall as the credit", async () => {
     const html = await reservationHtml();
-    expect(html).toMatch(
-      /stackrover\.tech<\/span><\/span><\/a><\/span>\s+<span style="display:inline-block;width:100%;height:0;line-height:0;font-size:0">&nbsp;<\/span>\s+<\/div>/,
-    );
+    expect(html).toContain('font-size:12px;line-height:32px;overflow:hidden">');
   });
 
   it("names the website nowhere in the footer", async () => {
@@ -123,7 +120,7 @@ describe("email logo", () => {
   it("credits Stack Rover in the footer, as the website does, with its mark and link", async () => {
     const html = await reservationHtml();
     expect(html).toContain(
-      'text-align:left"><a href="https://stackrover.tech"',
+      '<span style="float:right"><a href="https://stackrover.tech"',
     );
     expect(html).toContain(
       '<img src="https://scheduler.example.test/stackrover-mark.png?v=1" alt="" width="22" height="22"',
@@ -658,7 +655,7 @@ describe("escaping the env-supplied copy", () => {
     const html = await reservationHtml();
     expect(html).toContain('alt="Smith &amp; Sons &lt;&quot;Tirana&quot;&gt;"');
     expect(html).toContain(
-      'text-align:left;color:#000000">Smith &amp; Sons &lt;&quot;Tirana&quot;&gt;</span>',
+      '<span style="float:left;color:#000000">Smith &amp; Sons &lt;&quot;Tirana&quot;&gt;</span>',
     );
     expect(html).not.toContain("Smith & Sons");
   });
