@@ -13,12 +13,11 @@ export const COLORS = {
   statusCancelled: "#b91c1c",
   // Not plum: dark-mode inversion keeps hue, so a plum grey comes back pink.
   emailText: "#000000",
-  // Body fine print: darker than footerText, as 12px copy needs the contrast.
+  // Fine print and the footer's name: a neutral grey with the contrast 12px copy needs.
   emailMuted: "#767676",
   // Email-only chrome (dividers/footer); not mapped into the Tailwind theme.
   divider: "#eee",
   footerBg: "#fafafa",
-  footerText: "#a59ba5",
 } as const;
 
 const config: Config = {

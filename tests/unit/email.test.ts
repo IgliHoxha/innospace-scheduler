@@ -83,56 +83,68 @@ describe("email logo", () => {
     expect(svg).not.toContain("prefers-color-scheme");
   });
 
-  it("names the business in black over the credit, each a line of its own as written", async () => {
-    vi.stubEnv("BUSINESS_NAME", "Innospace Tirana");
+  it("is the hub's grey strip: the name in muted grey beside the credit floated right", async () => {
     const html = await reservationHtml();
-    expect(html).toMatch(
-      /<span class="footer-name" style="display:block;color:#000000">Innospace Tirana<\/span>\s*<span class="footer-credit" style="display:block;line-height:0"><a href="https:\/\/stackrover\.tech"/,
+    expect(html).toContain(
+      '<div style="padding:14px 16px;background:#fafafa;border-top:1px solid #eee;color:#767676;font-size:12px;line-height:26px;overflow:hidden">',
     );
+    const footer = html.slice(html.lastIndexOf("border-top:1px solid"));
+    expect(footer).toMatch(
+      /<a href="https:\/\/stackrover\.tech" style="float:right;/,
+    );
+    expect(footer).toContain("<span>Test Org</span>");
   });
 
-  // Gmail strips every flex property and would not spread justified blocks; an inline float put a phone's two lines on opposite edges.
-  it("writes no flex, no justify and no float into the footer itself", async () => {
+  // The name wraps beside the pill before it drops under it, whatever size Gmail's app draws the text at.
+  it("puts the credit first and keeps its words whole", async () => {
+    const html = await reservationHtml();
+    const footer = html.slice(html.lastIndexOf("border-top:1px solid"));
+    expect(footer.indexOf("Created by")).toBeLessThan(
+      footer.indexOf("<span>Test Org</span>"),
+    );
+    expect(footer).toContain("white-space:nowrap;border-radius");
+  });
+
+  // Gmail strips every flex property and would not spread justified blocks.
+  it("is laid out by that one float alone", async () => {
     const html = await reservationHtml();
     const footer = html.slice(html.lastIndexOf("border-top:1px solid"));
     expect(footer).not.toContain("flex");
     expect(footer).not.toContain("justify");
-    expect(footer).not.toContain("inline-block;width:100%");
-    expect(footer).not.toContain("float:");
+    expect(footer.match(/float:/g)).toHaveLength(1);
+    expect(html).not.toContain("<style");
+    expect(html).not.toContain("<head");
   });
 
-  it("floats the name left and the credit right only on a screen wider than a phone", async () => {
+  // Dark mode keeps a tint's hue, so a plum-tinted grey comes back purple.
+  it("draws the footer in neutral greys alone", async () => {
     const html = await reservationHtml();
-    expect(html).toContain(
-      "<style>@media screen and (min-width:481px){.footer-name{float:left}.footer-credit{float:right}}</style>",
-    );
-    expect(html.match(/<style>/g)).toHaveLength(1);
-  });
-
-  // Gmail reads a style block from the head alone and drops one found in the body.
-  it("is a whole document with that rule in its head", async () => {
-    const html = await reservationHtml();
-    expect(html.startsWith("<!doctype html>")).toBe(true);
-    expect(html.trimEnd().endsWith("</html>")).toBe(true);
-    const head = html.slice(html.indexOf("<head>"), html.indexOf("</head>"));
-    expect(head).toContain("<style>");
-    expect(html.indexOf("</head>")).toBeLessThan(html.indexOf("<body>"));
-    expect(html.slice(html.indexOf("<body>"))).not.toContain("<style");
-  });
-
-  it("carries the same head on every kind of email", async () => {
-    await email.sendReservationEmail(RESERVATION, "cancelled");
-    await email.sendGuestCancellationEmail([RESERVATION]);
-    for (const call of [0, 1]) {
-      expect(htmlOf(call)).toContain("(min-width:481px){.footer-name{");
-      expect(htmlOf(call)).toContain('class="footer-credit"');
+    const footer = html.slice(html.lastIndexOf("border-top:1px solid"));
+    const colours = footer.match(/#[0-9a-f]{6}\b/gi) ?? [];
+    expect(colours.length).toBeGreaterThan(0);
+    for (const hex of colours) {
+      const [r, g, b] = [1, 3, 5].map((i) => hex.slice(i, i + 2).toLowerCase());
+      expect([g, b], hex).toEqual([r, r]);
     }
   });
 
-  // Without it the floats hang out of the footer and its background ends above them.
-  it("has the footer contain its floats, on lines as tall as the credit", async () => {
+  it("credits Stack Rover with its mark at 18px and its name in bold", async () => {
     const html = await reservationHtml();
-    expect(html).toContain('font-size:12px;line-height:32px;overflow:hidden">');
+    expect(html).toContain(
+      '<img src="https://scheduler.example.test/stackrover-mark.png?v=1" alt="" width="18" height="18"',
+    );
+    expect(html).toContain("Created by <strong>stackrover.tech</strong></a>");
+  });
+
+  it("ends every kind of email in the same strip", async () => {
+    await email.sendReservationEmail(RESERVATION, "cancelled");
+    await email.sendGuestCancellationEmail([RESERVATION]);
+    for (const call of [0, 1]) {
+      expect(htmlOf(call)).toContain(
+        '<div style="padding:14px 16px;background:#fafafa;border-top:1px solid #eee;color:#767676;font-size:12px;line-height:26px;overflow:hidden">',
+      );
+      expect(htmlOf(call)).toContain("<span>Test Org</span>");
+    }
   });
 
   it("names the website nowhere in the footer", async () => {
@@ -143,19 +155,6 @@ describe("email logo", () => {
     expect(footer).not.toContain("site.example.test");
     expect(html).not.toContain('href="https://site.example.test');
     expect(footer).not.toContain(" · ");
-  });
-
-  it("credits Stack Rover in the footer, as the website does, with its mark and link", async () => {
-    const html = await reservationHtml();
-    expect(html).toContain(
-      '<span class="footer-credit" style="display:block;line-height:0"><a href="https://stackrover.tech"',
-    );
-    expect(html).toContain(
-      '<img src="https://scheduler.example.test/stackrover-mark.png?v=1" alt="" width="22" height="22"',
-    );
-    expect(html).toContain(
-      'Created by <span style="font-size:13px;font-weight:700;color:#000000">stackrover.tech</span>',
-    );
   });
 
   // Most mail apps will not draw an SVG image, so the credit's mark ships as a PNG.
@@ -683,7 +682,7 @@ describe("escaping the env-supplied copy", () => {
     const html = await reservationHtml();
     expect(html).toContain('alt="Smith &amp; Sons &lt;&quot;Tirana&quot;&gt;"');
     expect(html).toContain(
-      '<span class="footer-name" style="display:block;color:#000000">Smith &amp; Sons &lt;&quot;Tirana&quot;&gt;</span>',
+      "<span>Smith &amp; Sons &lt;&quot;Tirana&quot;&gt;</span>",
     );
     expect(html).not.toContain("Smith & Sons");
   });
