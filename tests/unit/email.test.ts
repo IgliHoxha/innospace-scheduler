@@ -112,8 +112,6 @@ describe("email logo", () => {
     expect(footer).not.toContain("flex");
     expect(footer).not.toContain("justify");
     expect(footer.match(/float:/g)).toHaveLength(1);
-    expect(html).not.toContain("<style");
-    expect(html).not.toContain("<head");
   });
 
   // Dark mode keeps a tint's hue, so a plum-tinted grey comes back purple.
@@ -282,7 +280,7 @@ describe("cancel link", () => {
   // Red, like the app's own cancel actions, so it reads as the one that undoes the booking.
   it("draws the cancel button solid red with a white label", async () => {
     expect(await reservationHtml()).toContain(
-      "background:#b91c1c;border:1px solid #b91c1c;color:#ffffff;text-decoration:none",
+      "background:#b91c1c;background-image:linear-gradient(#b91c1c,#b91c1c);color:#ffffff;text-decoration:none",
     );
   });
 });
@@ -1057,5 +1055,69 @@ describe("the email a booker gets after cancelling it themselves", () => {
   it("sends nothing when the cancel released nothing", async () => {
     expect(await email.sendGuestCancellationEmail([])).toBe("skipped");
     expect(send).not.toHaveBeenCalled();
+  });
+});
+
+// Gmail's phone app darkens white text in dark mode and shifts a plain ground's colour.
+describe("a filled button in Gmail's dark mode", () => {
+  // Before the slot, so the confirmation still carries both buttons.
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-07-16T08:00:00"));
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it("wraps its white label in the two blend layers, the padding on the inner one", async () => {
+    const html = await reservationHtml();
+    expect(html).toMatch(
+      /color:#ffffff;[^>]*><span class="gmail-blend-screen" style="display:block;border-radius:8px"><span class="gmail-blend-difference" style="display:block;padding:11px 19px;border-radius:8px">[^<]+<\/span><\/span><\/a>/,
+    );
+  });
+
+  // An inverted layer shows through wherever the inner one does not cover it.
+  it("leaves the link itself no padding and no border, so the layers cover all of it", async () => {
+    const html = await reservationHtml();
+    const links = html.match(/<a [^>]*background-image[^>]*>/g) ?? [];
+    expect(links.length).toBeGreaterThan(0);
+    for (const link of links) {
+      expect(link).not.toContain("padding");
+      expect(link).not.toContain("border:");
+    }
+  });
+
+  it("repeats its colour as a gradient, the one ground Gmail leaves alone", async () => {
+    expect(await reservationHtml()).toContain(
+      "background:#25bdad;background-image:linear-gradient(#25bdad,#25bdad);color:#ffffff",
+    );
+  });
+
+  // Elsewhere the layers' black grounds would show: only Gmail puts a <u> before the body.
+  it("styles the layers for Gmail alone, in one block", async () => {
+    const html = await reservationHtml();
+    expect(html).toContain(
+      "<style>u + .body .gmail-blend-screen{background:#000;mix-blend-mode:screen}u + .body .gmail-blend-difference{background:#000;mix-blend-mode:difference}</style>",
+    );
+    expect(html.match(/<style>/g)).toHaveLength(1);
+    expect(html).toContain('<body class="body">');
+  });
+
+  // Gmail reads a style block from the head alone, and swaps the doctype for the <u> the rules look for.
+  it("is a whole document with that block in its head", async () => {
+    const html = await reservationHtml();
+    expect(html.startsWith("<!DOCTYPE html>")).toBe(true);
+    expect(html.trimEnd().endsWith("</html>")).toBe(true);
+    const head = html.slice(html.indexOf("<head>"), html.indexOf("</head>"));
+    expect(head).toContain("<style>");
+    expect(html.indexOf("</head>")).toBeLessThan(html.indexOf("<body"));
+    expect(html.slice(html.indexOf("<body"))).not.toContain("<style");
+  });
+
+  it("is so on every kind of email", async () => {
+    await email.sendReservationEmail(RESERVATION, "cancelled");
+    await email.sendGuestCancellationEmail([RESERVATION]);
+    for (const call of [0, 1]) {
+      expect(htmlOf(call).startsWith("<!DOCTYPE html>")).toBe(true);
+      expect(htmlOf(call)).toContain("u + .body .gmail-blend-screen{");
+    }
   });
 });

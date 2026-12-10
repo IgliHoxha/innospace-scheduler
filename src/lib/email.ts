@@ -148,6 +148,10 @@ function preheaderHtml(text: string): string {
   return `<div style="display:none;font-size:0;line-height:0;max-height:0;max-width:0;opacity:0;overflow:hidden;mso-hide:all">${escapeHtml(text)}${PREHEADER_PAD}</div>`;
 }
 
+// Only Gmail puts a <u> before the body, so no other app gets the black grounds these layers blend away.
+// Gmail reads a style block from the head alone, which is why the email is a whole document.
+const HEAD = `<head><meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" /><style>u + .body .gmail-blend-screen{background:#000;mix-blend-mode:screen}u + .body .gmail-blend-difference{background:#000;mix-blend-mode:difference}</style></head>`;
+
 function shell(opts: {
   accent: string;
   heading: string;
@@ -162,7 +166,10 @@ function shell(opts: {
       </div>`;
   // Type zeroed too: an empty div's line box would fatten the 2px rule.
   const accentRule = `<div style="height:2px;line-height:2px;font-size:0;background:${accent}">&nbsp;</div>`;
-  return `
+  return `<!DOCTYPE html>
+<html lang="en">
+${HEAD}
+<body class="body">
   ${preheaderHtml(preheader)}
   <div style="background:${COLORS.accentBg};padding:28px 12px;font-family:${FONT_STACK}">
     <div style="max-width:560px;margin:0 auto;background:${COLORS.background};border-radius:14px;overflow:hidden;border:1px solid ${COLORS.border}">
@@ -177,14 +184,22 @@ function shell(opts: {
         <span>${escapeHtml(org)}</span>
       </div>
     </div>
-  </div>`;
+  </div>
+</body>
+</html>`;
+}
+
+// Gmail's phone app darkens white text in dark mode and shifts a button's colour. The gradient is a
+// ground Gmail leaves alone, and the two blend layers (styled in HEAD, for Gmail only) turn the label white again.
+function filledButton(href: string, label: string, colour: string): string {
+  return `<a href="${escapeHtml(href)}" style="display:inline-block;background:${colour};background-image:linear-gradient(${colour},${colour});color:#ffffff;text-decoration:none;border-radius:8px;font-weight:600;font-size:13px"><span class="gmail-blend-screen" style="display:block;border-radius:8px"><span class="gmail-blend-difference" style="display:block;padding:11px 19px;border-radius:8px">${escapeHtml(label)}</span></span></a>`;
 }
 
 function cancelBlock(token: string, label: string, note: string): string {
   const link = `${baseUrl()}/cancel?token=${encodeURIComponent(token)}`;
   return `
     <div style="margin:26px 0 0;padding:18px 0 0;border-top:1px solid ${COLORS.divider}">
-      <a href="${escapeHtml(link)}" style="display:inline-block;background:${COLORS.statusCancelled};border:1px solid ${COLORS.statusCancelled};color:#ffffff;text-decoration:none;padding:10px 18px;border-radius:8px;font-weight:600;font-size:13px">${label}</a>
+      ${filledButton(link, label, COLORS.statusCancelled)}
       <p style="margin:10px 0 0;color:${COLORS.emailMuted};font-size:12px">${note}</p>
     </div>`;
 }
@@ -290,7 +305,7 @@ function calendarParts(
   return {
     html: `
     <div style="margin:26px 0 0;padding:18px 0 0;border-top:1px solid ${COLORS.divider}">
-      <a href="${escapeHtml(google)}" style="display:inline-block;background:${BRAND};color:#ffffff;text-decoration:none;padding:10px 18px;border-radius:8px;font-weight:600;font-size:13px">Add to Google Calendar</a>
+      ${filledButton(google, "Add to Google Calendar", BRAND)}
       <p style="margin:10px 0 0;color:${COLORS.emailMuted};font-size:12px">${other}</p>
     </div>`,
     attachment: {
