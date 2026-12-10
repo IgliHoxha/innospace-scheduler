@@ -32,12 +32,15 @@ vi.mock("next/script", () => ({
 // Only what the screen hands it is of interest here; the menu has its own test.
 vi.mock("@/components/Topbar", () => ({
   Topbar: (p: {
+    brandHref?: string;
+    brandLabel?: string;
     username?: string;
     email?: string;
     signOutTo?: string;
     myBookingsHref?: string;
   }) => (
     <>
+      <a href={p.brandHref} aria-label={p.brandLabel} />
       <div data-testid="topbar">
         {[p.username, p.email, p.signOutTo].join("|")}
       </div>
@@ -117,6 +120,14 @@ describe("first load", () => {
     expect(form.booth(1).className).toContain("active");
     expect(form.reserve().disabled).toBe(false);
     expect(form.alerts()).toEqual([]);
+  });
+
+  it("names the logo link Innospace Tirana Scheduler, leading home", async () => {
+    await ready();
+    const brand = screen.getByRole("link", {
+      name: "Innospace Tirana Scheduler",
+    });
+    expect(brand.getAttribute("href")).toBe("/");
   });
 
   // The reported case: cancelled on /bookings, then back on "/" within the edge's minute.

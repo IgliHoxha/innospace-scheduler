@@ -19,6 +19,7 @@ import {
   type MyBookingsPage,
 } from "@/lib/my-bookings";
 import { pageCount } from "@/lib/pagination";
+import { APP_NAME } from "@/lib/types";
 
 type Board = MyBookingsPage;
 
@@ -231,7 +232,7 @@ export default function MyBookingsClient({
     <>
       <Topbar
         brandHref="/"
-        brandLabel="Innospace Scheduler"
+        brandLabel={APP_NAME}
         username={name}
         email={email}
         signOutTo="/"

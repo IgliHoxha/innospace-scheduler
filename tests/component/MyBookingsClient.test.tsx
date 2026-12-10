@@ -140,6 +140,14 @@ describe("the my bookings page", () => {
     expect(calls).toEqual([]);
   });
 
+  it("names the logo link Innospace Tirana Scheduler, leading to the booking screen", () => {
+    mount(pageOf([booking({})]));
+    const brand = screen.getByRole("link", {
+      name: "Innospace Tirana Scheduler",
+    });
+    expect(brand.getAttribute("href")).toBe("/");
+  });
+
   it("groups the bookings on a page: in progress, upcoming, past", () => {
     mount(
       pageOf([

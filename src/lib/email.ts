@@ -11,7 +11,7 @@ import {
   type CalendarEvent,
   type CalendarStatus,
 } from "./calendar";
-import type { ContactInfo, Reservation } from "./types";
+import { APP_NAME, type ContactInfo, type Reservation } from "./types";
 import {
   emailBodyText,
   emailHeading,
@@ -52,9 +52,13 @@ function creditMarkUrl(): string {
   return `${baseUrl()}/stackrover-mark.png?v=${CREDIT_MARK_VERSION}`;
 }
 
-// Name left and credit right, or one under the other on a phone; the floats serve apps without flex.
-const FOOTER_ROW =
-  "display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center";
+// One half of the footer: a block that moves to the next line whole, never breaking inside.
+const FOOTER_HALF =
+  "display:inline-block;vertical-align:middle;line-height:32px;text-align:left";
+
+// A full-width last line of no height, so the line holding both halves is justified to the edges.
+const FOOTER_SPREAD =
+  '<span style="display:inline-block;width:100%;height:0;line-height:0;font-size:0">&nbsp;</span>';
 
 // The website footer's "Created by" pill.
 function creditPill(): string {
@@ -86,13 +90,10 @@ function client(): Resend | null {
   return _resend;
 }
 
-// What the inbox shows as the sender, in place of the bare address.
-const SENDER_NAME = "Innospace Scheduler";
-
-/** EMAIL_FROM with the app's name in front, unless it already carries a name of its own. */
+/** EMAIL_FROM with the app's name in front, which the inbox shows as the sender, unless it carries its own. */
 function from(): string {
   const address = requireEnv("EMAIL_FROM").trim();
-  return address.includes("<") ? address : `${SENDER_NAME} <${address}>`;
+  return address.includes("<") ? address : `${APP_NAME} <${address}>`;
 }
 
 // Where a reply lands instead of the sender; unset keeps the sender replyable.
@@ -179,9 +180,10 @@ function shell(opts: {
         <h1 style="margin:0 0 16px;color:${accent};font-size:22px">${heading}</h1>
         ${bodyHtml}
       </div>
-      <div style="padding:14px 28px;background:${COLORS.footerBg};border-top:1px solid ${COLORS.divider};color:${COLORS.footerText};font-size:12px;line-height:32px;overflow:hidden;${FOOTER_ROW}">
-        <span style="float:left;color:${INK}">${escapeHtml(org)}</span>
-        <span style="float:right">${creditPill()}</span>
+      <div style="padding:14px 28px;background:${COLORS.footerBg};border-top:1px solid ${COLORS.divider};color:${COLORS.footerText};font-size:12px;line-height:0;overflow:hidden;text-align:justify">
+        <span style="${FOOTER_HALF};color:${INK}">${escapeHtml(org)}</span>
+        <span style="${FOOTER_HALF}">${creditPill()}</span>
+        ${FOOTER_SPREAD}
       </div>
     </div>
   </div>`;
@@ -224,7 +226,7 @@ function seriesCancelButton(series: Series): string {
   );
 }
 
-const ICS_FILENAME = "booking.ics";
+const ICS_FILENAME = "booth-reservation.ics";
 
 const CALENDAR_STATUS: Record<
   Exclude<EmailStatus, "cancelled">,

@@ -87,15 +87,26 @@ describe("email logo", () => {
     vi.stubEnv("BUSINESS_NAME", "Innospace Tirana");
     const html = await reservationHtml();
     expect(html).toMatch(
-      /<span style="float:left;color:#000000">Innospace Tirana<\/span>\s*<span style="float:right"><a href="https:\/\/stackrover\.tech"/,
+      /<span style="display:inline-block;vertical-align:middle;line-height:32px;text-align:left;color:#000000">Innospace Tirana<\/span>\s+<span style="display:inline-block;vertical-align:middle;line-height:32px;text-align:left"><a href="https:\/\/stackrover\.tech"/,
     );
   });
 
-  // A phone has no room for both on one line, and a float alone left the name broken in two beside the pill.
-  it("lays the footer out as a row that wraps whole, never mid-name", async () => {
+  // Gmail on a phone kept a flex row but not its wrap, and squeezed the name into two lines beside the pill.
+  it("lays the footer out with neither flex nor floats, as blocks that wrap whole", async () => {
     const html = await reservationHtml();
-    expect(html).toContain(
-      "overflow:hidden;display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center",
+    const footer = html.slice(html.lastIndexOf("border-top:1px solid"));
+    expect(footer).not.toContain("flex");
+    expect(footer).not.toContain("float");
+    expect(footer).toContain(
+      "line-height:0;overflow:hidden;text-align:justify",
+    );
+  });
+
+  // Only a line that is not the last is justified, so the spreader must close the footer.
+  it("ends the footer on a full-width line of no height, which pushes the credit to the right edge", async () => {
+    const html = await reservationHtml();
+    expect(html).toMatch(
+      /stackrover\.tech<\/span><\/span><\/a><\/span>\s+<span style="display:inline-block;width:100%;height:0;line-height:0;font-size:0">&nbsp;<\/span>\s+<\/div>/,
     );
   });
 
@@ -112,7 +123,7 @@ describe("email logo", () => {
   it("credits Stack Rover in the footer, as the website does, with its mark and link", async () => {
     const html = await reservationHtml();
     expect(html).toContain(
-      '<span style="float:right"><a href="https://stackrover.tech"',
+      'text-align:left"><a href="https://stackrover.tech"',
     );
     expect(html).toContain(
       '<img src="https://scheduler.example.test/stackrover-mark.png?v=1" alt="" width="22" height="22"',
@@ -647,7 +658,7 @@ describe("escaping the env-supplied copy", () => {
     const html = await reservationHtml();
     expect(html).toContain('alt="Smith &amp; Sons &lt;&quot;Tirana&quot;&gt;"');
     expect(html).toContain(
-      '<span style="float:left;color:#000000">Smith &amp; Sons &lt;&quot;Tirana&quot;&gt;</span>',
+      'text-align:left;color:#000000">Smith &amp; Sons &lt;&quot;Tirana&quot;&gt;</span>',
     );
     expect(html).not.toContain("Smith & Sons");
   });
@@ -702,7 +713,7 @@ describe("the sender", () => {
     vi.stubEnv("EMAIL_FROM", "scheduler@innospacetirana.com");
     await email.sendReservationEmail(RESERVATION, "confirmed");
     expect(sentFrom()).toBe(
-      "Innospace Scheduler <scheduler@innospacetirana.com>",
+      "Innospace Tirana Scheduler <scheduler@innospacetirana.com>",
     );
   });
 
@@ -710,7 +721,7 @@ describe("the sender", () => {
     vi.stubEnv("EMAIL_FROM", "  scheduler@innospacetirana.com ");
     await email.sendReservationEmail(RESERVATION, "confirmed");
     expect(sentFrom()).toBe(
-      "Innospace Scheduler <scheduler@innospacetirana.com>",
+      "Innospace Tirana Scheduler <scheduler@innospacetirana.com>",
     );
   });
 
@@ -733,7 +744,7 @@ describe("the reply address", () => {
       await email.sendReservationEmail(RESERVATION, status);
       expect(sentReplyTo()).toBe("info@example.test");
       expect(send.mock.calls[0][0].from).toBe(
-        "Innospace Scheduler <onboarding@resend.dev>",
+        "Innospace Tirana Scheduler <onboarding@resend.dev>",
       );
     }
   });
@@ -859,7 +870,7 @@ describe("the booking in the booker's calendar", () => {
       "confirmed",
     );
     const [file] = sent().attachments!;
-    expect(file.filename).toBe("booking.ics");
+    expect(file.filename).toBe("booth-reservation.ics");
     expect(file.contentType).toBe("application/ics");
     expect(field("METHOD")).toBe("PUBLISH");
     expect(ics()).not.toMatch(/ORGANIZER|ATTENDEE/);
@@ -873,7 +884,7 @@ describe("the booking in the booker's calendar", () => {
     await email.sendReservationEmail(RESERVATION, "confirmed");
     expect(sent().html).toContain("Add to Google Calendar");
     expect(sent().html).toContain(
-      "For Apple Calendar, Outlook and others, open the attached booking.ics.",
+      "For Apple Calendar, Outlook and others, open the attached booth-reservation.ics.",
     );
     expect(sent().html).not.toContain("calendar invitation");
     expect(sent().html).not.toContain("Gmail may ask");

@@ -24,3 +24,10 @@ describe("the root layout keeps page translators off", () => {
     expect(metadata.other).toEqual({ google: "notranslate" });
   });
 });
+
+describe("the root layout names the app", () => {
+  it("titles every tab Innospace Tirana Scheduler", async () => {
+    const { metadata } = await import("@/app/layout");
+    expect(metadata.title).toBe("Innospace Tirana Scheduler");
+  });
+});

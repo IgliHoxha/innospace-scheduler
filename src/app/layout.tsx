@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { IBM_Plex_Sans } from "next/font/google";
 import "./globals.css";
+import { APP_NAME } from "@/lib/types";
 
 // Same typeface as innospacetirana.com
 const ibmPlexSans = IBM_Plex_Sans({
@@ -13,7 +14,7 @@ const ibmPlexSans = IBM_Plex_Sans({
 });
 
 export const metadata: Metadata = {
-  title: "Innospace Scheduler",
+  title: APP_NAME,
   description: "Meeting-booth scheduler for Innospace Tirana.",
   robots: { index: false, follow: false },
   icons: { icon: "/favicon.png", apple: "/favicon.png" },

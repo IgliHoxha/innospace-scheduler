@@ -68,7 +68,7 @@ describe("the confirmation a booking sends", () => {
     const { id } = (await res.json()) as { id: string };
     expect(sent().to).toEqual(["ada@example.com"]);
     const [file] = sent().attachments!;
-    expect(file.filename).toBe("booking.ics");
+    expect(file.filename).toBe("booth-reservation.ics");
     const ics = file.content.toString("utf8").replace(/\r\n /g, "");
     expect(ics).toContain(`UID:${id}@scheduler.example.test`);
     expect(ics).toContain("STATUS:CONFIRMED");

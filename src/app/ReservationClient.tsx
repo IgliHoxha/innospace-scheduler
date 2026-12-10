@@ -18,7 +18,7 @@ import { useMember } from "./_booking/use-member";
 import { useTurnstile } from "./_booking/use-turnstile";
 import { SiteFooter } from "@/components/SiteFooter";
 import { Topbar } from "@/components/Topbar";
-import { MAX_NOTE, type Booth, type Reservation } from "@/lib/types";
+import { APP_NAME, MAX_NOTE, type Booth, type Reservation } from "@/lib/types";
 import { CHECK_PROMPT, checkFailedMessage } from "@/lib/bot-check";
 import {
   canonicalEmail,
@@ -498,7 +498,7 @@ export default function ReservationClient({
       {/* A member signs out from the top bar, back to this screen as a guest. */}
       <Topbar
         brandHref="/"
-        brandLabel="Innospace Scheduler"
+        brandLabel={APP_NAME}
         username={member?.name}
         email={member?.email}
         signOutTo="/"

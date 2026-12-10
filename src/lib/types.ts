@@ -1,3 +1,6 @@
+// The app's name wherever it is shown: the tab, the logo link and the email sender.
+export const APP_NAME = "Innospace Tirana Scheduler";
+
 // One source of truth: the type, validators and DB CHECK all derive from this.
 export const RESERVATION_STATUSES = [
   "pending",
@@ -83,7 +86,7 @@ export type ContactInfo = {
   org: string;
   phone: string;
   email: string;
-  url: string; // business website, shown as the email footer link
+  url: string; // business website, named in the calendar entry
 };
 
 export interface Booth {
