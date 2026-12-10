@@ -1067,10 +1067,19 @@ describe("a filled button in Gmail's dark mode", () => {
   });
   afterEach(() => vi.useRealTimers());
 
+  // Rounded, the layers' soft corners did not cancel and Gmail's dark mode drew a white hairline there.
+  it("keeps both layers square, the rounding on the link alone", async () => {
+    const html = await reservationHtml();
+    const layers = html.match(/<span class="gmail-blend-[a-z]+"[^>]*>/g) ?? [];
+    expect(layers).toHaveLength(4);
+    for (const layer of layers) expect(layer).not.toContain("border-radius");
+    expect(html).toMatch(/<a [^>]*background-image[^>]*border-radius:8px/);
+  });
+
   it("wraps its white label in the two blend layers, the padding on the inner one", async () => {
     const html = await reservationHtml();
     expect(html).toMatch(
-      /color:#ffffff;[^>]*><span class="gmail-blend-screen" style="display:block;border-radius:8px"><span class="gmail-blend-difference" style="display:block;padding:11px 19px;border-radius:8px">[^<]+<\/span><\/span><\/a>/,
+      /color:#ffffff;[^>]*><span class="gmail-blend-screen" style="display:block"><span class="gmail-blend-difference" style="display:block;padding:11px 19px">[^<]+<\/span><\/span><\/a>/,
     );
   });
 
