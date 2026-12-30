@@ -60,6 +60,7 @@ export const MAX_NAME = 80;
 export const MAX_EMAIL = 254; // RFC 5321
 export const MAX_PASSWORD = 200;
 export const MAX_EMAIL_BODY = 5000;
+export const MAX_REF = 64;
 
 export interface ReservationInput {
   fullName?: string;
@@ -72,6 +73,8 @@ export interface ReservationInput {
   note?: string;
   /** Shared by every date of one weekly repeat; absent on a single booking. */
   seriesId?: string;
+  /** The outside booking a partner reserved this for; absent on the scheduler's own. */
+  ref?: string;
 }
 
 export interface Reservation extends ReservationInput {

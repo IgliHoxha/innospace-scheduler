@@ -140,6 +140,43 @@ describe("schema init", () => {
     ]);
   });
 
+  it("adds the ref column and its index to a database made before them, keeping the rows", async () => {
+    resetApp();
+    const file = process.env.DATA_FILE as string;
+
+    // The schema as it was: the series column, no ref.
+    const old = new Database(file);
+    old.exec(`
+      CREATE TABLE reservations (
+        id TEXT PRIMARY KEY, createdAt TEXT NOT NULL, updatedAt TEXT NOT NULL,
+        status TEXT NOT NULL, fullName TEXT, email TEXT, boothId TEXT NOT NULL,
+        startsAt TEXT NOT NULL, endsAt TEXT NOT NULL, note TEXT, seriesId TEXT
+      );
+      INSERT INTO reservations VALUES
+        ('a', '2026-07-01T08:00:00.000Z', '2026-07-01T08:00:00.000Z', 'confirmed', 'Kept', 'a@example.com', 'booth-1', '2026-07-20T16:00', '2026-07-20T17:00', NULL, NULL);
+    `);
+    old.close();
+    expect(columnNames(file, "reservations")).not.toContain("ref");
+
+    const db = await import("@/lib/db");
+    const page = db.queryReservations({});
+
+    expect(columnNames(file, "reservations")).toContain("ref");
+    expect(indexColumns(file, "idx_reservations_ref")).toEqual(["ref"]);
+    expect(page.reservations.map((r) => r.fullName)).toEqual(["Kept"]);
+    expect(page.reservations[0].ref).toBeUndefined();
+
+    // The old row holds its slot against a partner, who lands in the next booth.
+    const made = db.reserveFirstFree(["booth-1", "booth-2"], {
+      ref: "b-1",
+      startsAt: "2026-07-20T16:30",
+      endsAt: "2026-07-20T17:30",
+      fullName: "Ada",
+    });
+    expect(made.reservation.boothId).toBe("booth-2");
+    expect(db.getReservation(made.reservation.id)?.ref).toBe("b-1");
+  });
+
   it("adds the series column and its index to a database made before them, keeping the rows", async () => {
     resetApp();
     const file = process.env.DATA_FILE as string;

@@ -23,7 +23,7 @@ import { formatDateLong } from "./datetime";
 import { foldForSearch } from "./search";
 
 const COLS =
-  "id,createdAt,updatedAt,status,fullName,email,boothId,startsAt,endsAt,note,seriesId";
+  "id,createdAt,updatedAt,status,fullName,email,boothId,startsAt,endsAt,note,seriesId,ref";
 
 // Interpolated, so only ever fed the fixed status lists, never input.
 const inList = (xs: readonly string[]) => xs.map((x) => `'${x}'`).join(", ");
@@ -37,7 +37,8 @@ const TABLE_BODY = `(
   startsAt TEXT NOT NULL,
   endsAt TEXT NOT NULL,
   note TEXT,
-  seriesId TEXT
+  seriesId TEXT,
+  ref TEXT
 )`;
 
 type Row = Record<string, string | number | null>;
@@ -81,6 +82,7 @@ function ensureColumn(db: Database.Database, name: string, decl: string) {
 function initSchema(db: Database.Database): void {
   db.exec(`CREATE TABLE IF NOT EXISTS reservations ${TABLE_BODY};`);
   ensureColumn(db, "seriesId", "TEXT");
+  ensureColumn(db, "ref", "TEXT");
   // Serves every lookup by day, which the public board runs on each visit.
   db.exec(
     `CREATE INDEX IF NOT EXISTS idx_reservations_order ON reservations(startsAt, createdAt);`,
@@ -95,6 +97,10 @@ function initSchema(db: Database.Database): void {
   // Serves "cancel all remaining dates", which walks one series at a time.
   db.exec(
     `CREATE INDEX IF NOT EXISTS idx_reservations_series ON reservations(seriesId, startsAt);`,
+  );
+  // Serves a partner's lookups, which name a reservation by its own booking.
+  db.exec(
+    `CREATE INDEX IF NOT EXISTS idx_reservations_ref ON reservations(ref);`,
   );
 }
 
@@ -135,7 +141,7 @@ function prep(sql: string): Database.Statement {
 
 function insert(r: Reservation) {
   prep(
-    `INSERT INTO reservations (${COLS}) VALUES (@id,@createdAt,@updatedAt,@status,@fullName,@email,@boothId,@startsAt,@endsAt,@note,@seriesId)`,
+    `INSERT INTO reservations (${COLS}) VALUES (@id,@createdAt,@updatedAt,@status,@fullName,@email,@boothId,@startsAt,@endsAt,@note,@seriesId,@ref)`,
   ).run(toRow(r));
 }
 
@@ -152,6 +158,7 @@ function toRow(r: Reservation): Row {
     endsAt: r.endsAt ?? "",
     note: r.note ?? null,
     seriesId: r.seriesId ?? null,
+    ref: r.ref ?? null,
   };
 }
 
@@ -169,6 +176,7 @@ function fromRow(r: Row): Reservation {
     endsAt: s(r.endsAt),
     note: s(r.note),
     seriesId: s(r.seriesId),
+    ref: s(r.ref),
   };
 }
 
@@ -296,20 +304,30 @@ export function heldRangesForEmail(email: string, date: string): BookedRange[] {
   return rows.filter(heldBy(canonicalEmail(email))).map(toRange);
 }
 
-// Must run inside a transaction; `exceptId` lets an edited booking not clash with itself.
-function assertFree(
-  r: Pick<Reservation, "boothId" | "startsAt" | "endsAt" | "email">,
+// Half-open, so edges do not clash; the day bound skips older history.
+function isTaken(
+  boothId: string,
+  startsAt: string,
+  endsAt: string,
   exceptId: string,
-): void {
-  // Half-open, so edges do not clash; the day bound skips older history.
-  const dayStart = startOfDay(r.startsAt!.slice(0, 10));
+): boolean {
   const clash = prep(
     `SELECT 1 FROM reservations
        WHERE boothId = ? AND status IN (${ACTIVE_LIST}) AND id != ?
          AND startsAt >= ? AND startsAt < ? AND endsAt > ?
        LIMIT 1`,
-  ).get(r.boothId, exceptId, dayStart, r.endsAt, r.startsAt);
-  if (clash) throw new SlotUnavailableError();
+  ).get(boothId, exceptId, startOfDay(startsAt.slice(0, 10)), endsAt, startsAt);
+  return !!clash;
+}
+
+// Must run inside a transaction; `exceptId` lets an edited booking not clash with itself.
+function assertFree(
+  r: Pick<Reservation, "boothId" | "startsAt" | "endsAt" | "email">,
+  exceptId: string,
+): void {
+  const dayStart = startOfDay(r.startsAt!.slice(0, 10));
+  if (isTaken(r.boothId!, r.startsAt!, r.endsAt!, exceptId))
+    throw new SlotUnavailableError();
   // One person cannot hold two booths at once, keyed on their mailbox.
   if (r.email) {
     const want = canonicalEmail(r.email);
@@ -368,6 +386,57 @@ export function createReservationSeries(
 
   tx(reservations);
   return reservations;
+}
+
+export interface PartnerReservation {
+  reservation: Reservation;
+  /** False when this booking already held one, which is handed back untouched. */
+  created: boolean;
+}
+
+/** Confirms the free booth with the fewest bookings that day, the earlier listed on a tie; one per `ref`. */
+export function reserveFirstFree(
+  boothIds: readonly string[],
+  input: ReservationInput & { ref: string; startsAt: string; endsAt: string },
+): PartnerReservation {
+  const tx = getDb().transaction((): PartnerReservation => {
+    const held = prep(
+      `SELECT * FROM reservations WHERE ref = ? AND status IN (${ACTIVE_LIST}) ORDER BY createdAt LIMIT 1`,
+    ).get(input.ref) as Row | undefined;
+    if (held) return { reservation: fromRow(held), created: false };
+
+    const counts = reservationCountsByBooth(input.startsAt.slice(0, 10));
+    const busy = (id: string): number => counts.get(id) ?? 0;
+    // A stable sort, so booths with equal counts keep the order they were listed in.
+    const quietestFirst = [...boothIds].sort((a, b) => busy(a) - busy(b));
+    const boothId = quietestFirst.find(
+      (id) => !isTaken(id, input.startsAt, input.endsAt, ""),
+    );
+    if (!boothId) throw new SlotUnavailableError();
+
+    const now = new Date().toISOString();
+    const reservation: Reservation = {
+      ...input,
+      boothId,
+      id: randomUUID(),
+      createdAt: now,
+      updatedAt: now,
+      status: "confirmed",
+    };
+    insert(reservation);
+    return { reservation, created: true };
+  });
+  return tx();
+}
+
+/** Cancels whatever a partner's booking still holds; empty when it holds nothing. */
+export function cancelByRef(ref: string): Reservation[] {
+  const rows = prep(
+    `UPDATE reservations SET status = 'cancelled', updatedAt = ?
+       WHERE ref = ? AND status IN (${ACTIVE_LIST})
+       RETURNING *`,
+  ).all(new Date().toISOString(), ref) as Row[];
+  return rows.map(fromRow);
 }
 
 /** Every date of one series, first to last, whatever its status. */

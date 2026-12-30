@@ -15,3 +15,8 @@ export const SIGNING_ALT = "fixture-signing-b";
 export const BOT_TOKEN = "fixture-bot-token";
 export const BOT_CHAT = "-1001234";
 export const WEBHOOK_SECRET = "fixture-webhook-secret";
+
+/** Dummy partner API key and the spaces it may reserve, over the baseline booths. */
+export const PARTNER_KEY = "fixture-partner-key";
+export const PARTNER_SPACES =
+  "call-booth:booth-1|booth-2,interview-room:booth-3";
