@@ -13,6 +13,7 @@ import { boothName } from "@/lib/booths";
 import { nowDateTime } from "@/lib/datetime";
 import { postReservationToSlack } from "@/lib/slack";
 import { sendGuestCancellationEmail } from "@/lib/email";
+import { tellPartnerCancelled } from "@/lib/partner";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -35,6 +36,7 @@ export async function POST(req: NextRequest) {
       for (const r of cancelled) {
         await postReservationToSlack(r, "cancelled", boothName, "guest");
       }
+      await tellPartnerCancelled(cancelled, "guest");
     });
     return NextResponse.json({
       ok: true,
@@ -67,6 +69,7 @@ export async function POST(req: NextRequest) {
   after(async () => {
     await sendGuestCancellationEmail([reservation]);
     await postReservationToSlack(reservation, "cancelled", boothName, "guest");
+    await tellPartnerCancelled([reservation], "guest");
   });
 
   return NextResponse.json({ ok: true, alreadyCancelled: false });

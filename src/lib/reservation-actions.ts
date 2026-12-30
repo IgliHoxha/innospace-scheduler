@@ -3,8 +3,13 @@ import { after } from "next/server";
 import { getReservation, updateReservationStatus } from "./db";
 import { sendReservationEmail, type EmailOutcome } from "./email";
 import { boothName } from "./booths";
+import { tellPartnerCancelled } from "./partner";
 import { postReservationToSlack } from "./slack";
-import type { Reservation, ReservationStatus } from "./types";
+import {
+  isActiveStatus,
+  type Reservation,
+  type ReservationStatus,
+} from "./types";
 
 export interface StatusChange {
   reservation: Reservation;
@@ -40,6 +45,11 @@ export async function changeReservationStatus(
     );
   } else if (status === "confirmed" && before?.status === "pending") {
     after(() => postReservationToSlack(reservation, "approved", boothName));
+  }
+
+  // A partner's booking follows its space out, whether cancelled or deleted here.
+  if (before && isActiveStatus(before.status) && !isActiveStatus(status)) {
+    after(() => tellPartnerCancelled([reservation], "admin"));
   }
 
   return { reservation, email };

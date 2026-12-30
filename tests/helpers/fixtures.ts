@@ -20,3 +20,5 @@ export const WEBHOOK_SECRET = "fixture-webhook-secret";
 export const PARTNER_KEY = "fixture-partner-key";
 export const PARTNER_SPACES =
   "call-booth:booth-1|booth-2,interview-room:booth-3";
+export const PARTNER_CANCEL_URL =
+  "https://bookings.example.test/api/scheduler/cancel";

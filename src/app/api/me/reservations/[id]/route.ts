@@ -12,6 +12,7 @@ import { boothName } from "@/lib/booths";
 import { postReservationToSlack } from "@/lib/slack";
 import { sendGuestCancellationEmail } from "@/lib/email";
 import { nowDateTime } from "@/lib/datetime";
+import { tellPartnerCancelled } from "@/lib/partner";
 import {
   CANCEL_OVER_MESSAGE,
   END_ONLY_ONGOING_MESSAGE,
@@ -49,6 +50,7 @@ function cancelOwn(existing: Reservation): NextResponse {
   after(async () => {
     await sendGuestCancellationEmail([reservation]);
     await postReservationToSlack(reservation, "cancelled", boothName, "guest");
+    await tellPartnerCancelled([reservation], "guest");
   });
   return NextResponse.json({ ok: true, reservation });
 }

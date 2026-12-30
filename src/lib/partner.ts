@@ -8,7 +8,13 @@ import {
   END_BEFORE_START_MESSAGE,
   TIME_PASSED_MESSAGE,
 } from "./reservation-rules";
-import { MAX_EMAIL, MAX_NAME, MAX_NOTE, MAX_REF } from "./types";
+import {
+  MAX_EMAIL,
+  MAX_NAME,
+  MAX_NOTE,
+  MAX_REF,
+  type Reservation,
+} from "./types";
 
 const BEARER = /^Bearer (\S+)$/;
 const REF = /^[A-Za-z0-9_-]+$/;
@@ -88,4 +94,40 @@ export function partnerGuest(
       note: note || undefined,
     },
   };
+}
+
+// The partner's machine may have to boot first, so this is far longer than a notice's wait.
+const NOTIFY_TIMEOUT_MS = 20_000;
+
+/** Who cancelled it here, as the partner is told. */
+export type PartnerCancelledBy = "guest" | "admin";
+
+/** Tells the partner each of its bookings whose space was cancelled here; never throws, and calls nobody without PARTNER_CANCEL_URL and the key. */
+export async function tellPartnerCancelled(
+  cancelled: readonly Reservation[],
+  by: PartnerCancelledBy,
+): Promise<void> {
+  const url = optionalEnv("PARTNER_CANCEL_URL")?.replace(/\/+$/, "");
+  const key = optionalEnv("PARTNER_API_KEY");
+  if (!url || !key) return;
+
+  const refs = new Set(cancelled.map((r) => r.ref).filter(isPartnerRef));
+  for (const ref of refs) {
+    try {
+      const res = await fetch(`${url}/${ref}`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${key}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ by }),
+        signal: AbortSignal.timeout(NOTIFY_TIMEOUT_MS),
+      });
+      if (!res.ok) {
+        console.error("[partner] cancel notice refused:", ref, res.status);
+      }
+    } catch (err) {
+      console.error("[partner] cancel notice failed:", ref, err);
+    }
+  }
 }

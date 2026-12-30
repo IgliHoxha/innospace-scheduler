@@ -5,14 +5,19 @@ import {
   partnerBooths,
   partnerGuest,
   partnerTimesProblem,
+  tellPartnerCancelled,
   TIMES_SHAPE_MESSAGE,
 } from "@/lib/partner";
 import {
   END_BEFORE_START_MESSAGE,
   TIME_PASSED_MESSAGE,
 } from "@/lib/reservation-rules";
-import { MAX_NAME, MAX_NOTE, MAX_REF } from "@/lib/types";
-import { PARTNER_KEY, PARTNER_SPACES } from "../helpers/fixtures";
+import { MAX_NAME, MAX_NOTE, MAX_REF, type Reservation } from "@/lib/types";
+import {
+  PARTNER_CANCEL_URL,
+  PARTNER_KEY,
+  PARTNER_SPACES,
+} from "../helpers/fixtures";
 
 afterEach(() => vi.unstubAllEnvs());
 
@@ -179,5 +184,89 @@ describe("partnerGuest", () => {
     });
     expect(res.ok && res.guest.fullName).toHaveLength(MAX_NAME);
     expect(res.ok && res.guest.note).toHaveLength(MAX_NOTE);
+  });
+});
+
+describe("tellPartnerCancelled", () => {
+  const held = (ref?: string): Reservation => ({
+    id: `r-${ref ?? "own"}`,
+    createdAt: "2026-07-16T10:00:00.000Z",
+    updatedAt: "2026-07-16T10:00:00.000Z",
+    status: "cancelled",
+    boothId: "booth-1",
+    startsAt: "2026-07-20T10:00",
+    endsAt: "2026-07-20T11:00",
+    ref,
+  });
+
+  const stub = (answer: unknown = { ok: true, status: 200 }) => {
+    const fetchMock = vi.fn().mockResolvedValue(answer);
+    vi.stubGlobal("fetch", fetchMock);
+    vi.stubEnv("PARTNER_API_KEY", PARTNER_KEY);
+    vi.stubEnv("PARTNER_CANCEL_URL", PARTNER_CANCEL_URL);
+    return fetchMock;
+  };
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("posts the booking's id under the key, saying who cancelled", async () => {
+    const fetchMock = stub();
+    await tellPartnerCancelled([held("b-1")], "guest");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe(`${PARTNER_CANCEL_URL}/b-1`);
+    expect(init.method).toBe("POST");
+    expect(init.headers.Authorization).toBe(`Bearer ${PARTNER_KEY}`);
+    expect(JSON.parse(init.body)).toEqual({ by: "guest" });
+    expect(init.signal).toBeInstanceOf(AbortSignal);
+  });
+
+  it("reads a URL that ends in a slash the same way", async () => {
+    const fetchMock = stub();
+    vi.stubEnv("PARTNER_CANCEL_URL", `${PARTNER_CANCEL_URL}//`);
+    await tellPartnerCancelled([held("b-1")], "admin");
+    expect(fetchMock.mock.calls[0][0]).toBe(`${PARTNER_CANCEL_URL}/b-1`);
+  });
+
+  it("calls once for each booking, and never for a reservation without one", async () => {
+    const fetchMock = stub();
+    await tellPartnerCancelled(
+      [held("b-1"), held(), held("b-1"), held("b-2")],
+      "guest",
+    );
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
+      `${PARTNER_CANCEL_URL}/b-1`,
+      `${PARTNER_CANCEL_URL}/b-2`,
+    ]);
+  });
+
+  it("never puts a reference that is not an id into the address", async () => {
+    const fetchMock = stub();
+    await tellPartnerCancelled([held("../login"), held("a b")], "guest");
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("calls nobody without the URL or without the key", async () => {
+    const fetchMock = stub();
+    vi.stubEnv("PARTNER_CANCEL_URL", "");
+    await tellPartnerCancelled([held("b-1")], "guest");
+    vi.stubEnv("PARTNER_CANCEL_URL", PARTNER_CANCEL_URL);
+    vi.stubEnv("PARTNER_API_KEY", "");
+    await tellPartnerCancelled([held("b-1")], "guest");
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("logs a refusal or a dead line and goes on to the next booking", async () => {
+    const fetchMock = stub();
+    fetchMock
+      .mockResolvedValueOnce({ ok: false, status: 401 })
+      .mockRejectedValueOnce(new Error("ECONNREFUSED"));
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    await expect(
+      tellPartnerCancelled([held("b-1"), held("b-2"), held("b-3")], "guest"),
+    ).resolves.toBeUndefined();
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(logged).toHaveBeenCalledTimes(2);
+    logged.mockRestore();
   });
 });
