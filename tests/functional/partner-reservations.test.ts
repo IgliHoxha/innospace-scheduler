@@ -132,15 +132,61 @@ describe("PUT reserves", () => {
     expect(db.getReservation(json.reservation.id)?.status).toBe("confirmed");
   });
 
-  it("emails nobody and tells Slack once", async () => {
+  it("emails the guest their confirmation and tells Slack, once each", async () => {
     await settled(put("b-1"));
-    expect(email.sendReservationEmail).not.toHaveBeenCalled();
+    expect(email.sendReservationEmail).toHaveBeenCalledTimes(1);
+    expect(email.sendReservationEmail).toHaveBeenCalledWith(
+      expect.objectContaining({
+        ref: "b-1",
+        boothId: "booth-1",
+        email: "ada@example.com",
+        status: "confirmed",
+      }),
+      "confirmed",
+    );
     expect(slack.postReservationToSlack).toHaveBeenCalledTimes(1);
     expect(slack.postReservationToSlack).toHaveBeenCalledWith(
       expect.objectContaining({ ref: "b-1", boothId: "booth-1" }),
       "confirmed",
       expect.any(Function),
     );
+  });
+
+  it("answers before the email is away, so the partner never waits on the mailer", async () => {
+    let deliver: (outcome: "sent") => void = () => {};
+    vi.mocked(email.sendReservationEmail).mockImplementationOnce(
+      () => new Promise((resolve) => (deliver = resolve)),
+    );
+    const res = await put("b-1");
+    expect(res.status).toBe(201);
+    expect(slack.postReservationToSlack).not.toHaveBeenCalled();
+    deliver("sent");
+    await settled(Promise.resolve());
+    expect(slack.postReservationToSlack).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["refuses", () => Promise.resolve("failed" as const)],
+    ["throws", () => Promise.reject(new Error("mailer down"))],
+  ])(
+    "keeps the reservation and still tells Slack when the mailer %s",
+    async (_how, answer) => {
+      vi.mocked(email.sendReservationEmail).mockImplementationOnce(answer);
+      const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+      const res = await settled(put("b-1"));
+      expect(res.status).toBe(201);
+      const { reservation } = await res.json();
+      expect(db.getReservation(reservation.id)?.status).toBe("confirmed");
+      expect(slack.postReservationToSlack).toHaveBeenCalledTimes(1);
+      logged.mockRestore();
+    },
+  );
+
+  it("emails the guest again when a given-back booking reserves anew", async () => {
+    await settled(put("b-1"));
+    await settled(del("b-1"));
+    await settled(put("b-1"));
+    expect(email.sendReservationEmail).toHaveBeenCalledTimes(2);
   });
 
   it("confirms a stay longer than the approval limit, far past the booking window, off the step grid", async () => {
@@ -207,6 +253,7 @@ describe("PUT reserves", () => {
     expect(again.reservation.id).toBe(first.reservation.id);
     expect(again.booth).toBe("Booth 1");
     expect(db.queryReservations({}).total).toBe(1);
+    expect(email.sendReservationEmail).toHaveBeenCalledTimes(1);
     expect(slack.postReservationToSlack).toHaveBeenCalledTimes(1);
   });
 
@@ -278,6 +325,7 @@ describe("PUT reserves", () => {
 describe("DELETE gives the space back", () => {
   it("cancels the reservation, frees the slot, emails nobody and tells Slack", async () => {
     const made = await (await settled(put("b-1"))).json();
+    vi.mocked(email.sendReservationEmail).mockClear();
     vi.mocked(slack.postReservationToSlack).mockClear();
 
     const res = await settled(del("b-1"));

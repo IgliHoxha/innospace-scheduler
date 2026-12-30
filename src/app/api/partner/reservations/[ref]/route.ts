@@ -4,6 +4,7 @@ import { jsonBody } from "@/lib/api-request";
 import { jsonError } from "@/lib/api-response";
 import { boothName } from "@/lib/booths";
 import { nowDateTime } from "@/lib/datetime";
+import { sendReservationEmail } from "@/lib/email";
 import {
   isPartner,
   isPartnerRef,
@@ -12,6 +13,7 @@ import {
   partnerTimesProblem,
 } from "@/lib/partner";
 import { postReservationToSlack } from "@/lib/slack";
+import type { Reservation } from "@/lib/types";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -25,7 +27,17 @@ function takenMessage(boothIds: readonly string[]): string {
     : `None of the ${boothIds.length} spaces is free at that time.`;
 }
 
-/** A partner reserves a space for its own booking: confirmed at once, no bot check, no email. */
+/** The guest's confirmation and Slack's notice; a failed email undoes nothing, the space is already theirs. */
+async function announce(reservation: Reservation): Promise<void> {
+  try {
+    await sendReservationEmail(reservation, "confirmed");
+  } catch (err) {
+    console.error("[partner] confirmation email failed:", err);
+  }
+  await postReservationToSlack(reservation, "confirmed", boothName);
+}
+
+/** A partner reserves a space for its own booking: confirmed at once, no bot check, the guest emailed. */
 export async function PUT(req: NextRequest, { params }: Context) {
   if (!isPartner(req.headers.get("authorization"))) {
     return jsonError("Unauthorized", 401);
@@ -55,9 +67,7 @@ export async function PUT(req: NextRequest, { params }: Context) {
       endsAt,
     });
     // Announced once: asking again for the same booking makes nothing new.
-    if (created) {
-      after(() => postReservationToSlack(reservation, "confirmed", boothName));
-    }
+    if (created) after(() => announce(reservation));
     return NextResponse.json(
       {
         ok: true,
